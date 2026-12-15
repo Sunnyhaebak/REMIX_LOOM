@@ -426,28 +426,28 @@ export default function App() {
             <button
               type="button"
               onClick={() => setActivePolicy('shipping')}
-              className="min-h-[44px] px-3.5 rounded-full liquid-glass-btn whitespace-nowrap cursor-pointer"
+              className="min-h-[44px] px-3.5 rounded-full footer-link-btn whitespace-nowrap cursor-pointer"
             >
               Shipping Policy
             </button>
             <button
               type="button"
               onClick={() => setActivePolicy('returns')}
-              className="min-h-[44px] px-3.5 rounded-full liquid-glass-btn whitespace-nowrap cursor-pointer"
+              className="min-h-[44px] px-3.5 rounded-full footer-link-btn whitespace-nowrap cursor-pointer"
             >
               Return &amp; Refund Policy
             </button>
             <button
               type="button"
               onClick={() => setActivePolicy('privacy')}
-              className="min-h-[44px] px-3.5 rounded-full liquid-glass-btn whitespace-nowrap cursor-pointer"
+              className="min-h-[44px] px-3.5 rounded-full footer-link-btn whitespace-nowrap cursor-pointer"
             >
               Privacy Policy
             </button>
             <button
               type="button"
               onClick={() => setActivePolicy('terms')}
-              className="min-h-[44px] px-3.5 rounded-full liquid-glass-btn whitespace-nowrap cursor-pointer"
+              className="min-h-[44px] px-3.5 rounded-full footer-link-btn whitespace-nowrap cursor-pointer"
             >
               Terms of Service
             </button>
@@ -456,7 +456,7 @@ export default function App() {
               target="_blank"
               rel="noopener noreferrer"
               aria-label="MEIN CRAFTR on Instagram"
-              className="min-h-[44px] px-3.5 rounded-full liquid-glass-btn whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[44px] px-3.5 rounded-full footer-link-btn whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer"
             >
               <PixelInstagramIcon className="w-4 h-4 shrink-0" />
               <span>Instagram</span>
@@ -466,7 +466,7 @@ export default function App() {
               target="_blank"
               rel="noopener noreferrer"
               aria-label="MEIN CRAFTR on Twitter"
-              className="min-h-[44px] px-3.5 rounded-full liquid-glass-btn whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[44px] px-3.5 rounded-full footer-link-btn whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer"
             >
               <PixelTwitterIcon className="w-4 h-4 shrink-0" />
               <span>Twitter</span>
