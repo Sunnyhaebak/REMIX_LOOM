@@ -1,10 +1,10 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { PRODUCTS } from '../data/products';
+import { PRODUCTS } from '../data/products.js';
 import {
   calculateTotals,
   type CartItem,
   type CurrencyCode,
-} from './storeLogic';
+} from './storeLogic.js';
 
 export interface ApiResult {
   status: number;

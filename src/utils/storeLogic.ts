@@ -1,4 +1,4 @@
-import { Product, PRODUCTS } from '../data/products';
+import { Product, PRODUCTS } from '../data/products.js';
 
 export type CurrencyCode = 'USD' | 'INR' | 'EUR';
 export type CheckoutStep = 'bag' | 'address' | 'payment' | 'confirmed';

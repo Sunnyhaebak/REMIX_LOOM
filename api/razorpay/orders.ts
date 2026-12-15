@@ -1,5 +1,5 @@
 import type { FunctionRequest, FunctionResponse } from '../vercelTypes';
-import { createRazorpayOrder } from '../../src/utils/razorpayApi';
+import { createRazorpayOrder } from '../../src/utils/razorpayApi.js';
 
 export default async function handler(
   req: FunctionRequest,

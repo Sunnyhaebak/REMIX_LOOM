@@ -5,7 +5,7 @@ import dotenv from 'dotenv';
 import {
   createRazorpayOrder,
   verifyRazorpayPayment,
-} from './src/utils/razorpayApi';
+} from './src/utils/razorpayApi.js';
 
 dotenv.config({ path: ['.env.local', '.env'] });
 
