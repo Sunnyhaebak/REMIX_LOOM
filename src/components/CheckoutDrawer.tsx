@@ -1,4 +1,4 @@
-import { useState, FormEvent } from 'react';
+import { useEffect, useState, FormEvent } from 'react';
 import {
   X,
   Plus,
@@ -176,6 +176,15 @@ export function CheckoutDrawer({
   const [paymentError, setPaymentError] = useState('');
   const [pendingPayment, setPendingPayment] = useState<PendingPayment | null>(null);
 
+  useEffect(() => {
+    if (!open) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [open]);
+
   if (!open) return null;
 
   const totals = calculateTotals(cart, currency, PRODUCTS);
@@ -330,12 +339,12 @@ export function CheckoutDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-[#1D1D1F]/8"
+      className="checkout-backdrop fixed inset-0 z-50 flex justify-end"
       role="dialog"
       aria-modal="true"
       aria-label="Shopping Bag and 3-Step Prepaid Checkout"
     >
-      <div className="w-full max-w-[540px] liquid-glass h-full flex flex-col border-l border-white/65">
+      <div className="checkout-drawer-panel w-full max-w-[540px] h-full flex flex-col">
         {/* Header */}
         <div className="px-6 py-4 border-b border-white/50 flex items-center justify-between gap-4">
           <div>
@@ -364,7 +373,7 @@ export function CheckoutDrawer({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto px-6 py-6 pb-8">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-6 pb-8">
           {/* Step 1: Bag */}
           {step === 'bag' && (
             <div className="space-y-5">
@@ -944,7 +953,7 @@ export function CheckoutDrawer({
 
         {/* Transparent Liquid Glass Checkout Footer */}
         {step !== 'confirmed' && cart.length > 0 && (
-          <div className="p-5 bg-white/10 border-t border-white/55 space-y-3">
+          <div className="shrink-0 p-5 bg-white/10 border-t border-white/55 space-y-3">
             <div className="space-y-1 text-[15px]">
               <div className="flex justify-between text-[#57534E]">
                 <span>Subtotal</span>
