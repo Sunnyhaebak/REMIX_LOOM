@@ -156,7 +156,7 @@
     0 0 0 0.75px rgba(29, 29, 31, 0.16);
 }
 
-.footer-link-btn {
+.solid-surface-btn {
   background-color: #fff;
   background-image: none;
   backdrop-filter: none;
@@ -166,9 +166,16 @@
   transition: background-color 150ms ease, box-shadow 150ms ease;
 }
 
-.footer-link-btn:hover {
+.solid-surface-btn:hover {
   background-color: #f7f4ec;
   box-shadow: 0 4px 10px rgba(29, 29, 31, 0.12);
+}
+
+.policy-modal-panel {
+  background-color: #fcfbf8;
+  background-image: linear-gradient(180deg, #fcfbf8 0%, #f7f4ec 100%);
+  border: 1px solid rgba(29, 29, 31, 0.14);
+  box-shadow: 0 24px 70px rgba(29, 29, 31, 0.24);
 }
 
 .liquid-glass-nav {

@@ -12,12 +12,12 @@ export function PolicyModal({ policyKey, onClose }: PolicyModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1D1D1F]/8"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1D1D1F]/40 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby="policy-modal-title"
     >
-      <div className="w-full max-w-[640px] max-h-[85vh] overflow-y-auto liquid-glass rounded-3xl p-6 sm:p-8 shadow-2xl">
+      <div className="policy-modal-panel w-full max-w-[640px] max-h-[85vh] overflow-y-auto rounded-3xl p-6 sm:p-8 shadow-2xl">
         <div className="flex items-start justify-between gap-4 border-b border-white/75 pb-4">
           <div>
             <h2
@@ -33,7 +33,7 @@ export function PolicyModal({ policyKey, onClose }: PolicyModalProps) {
             type="button"
             onClick={onClose}
             aria-label={`Close ${doc.title}`}
-            className="min-h-[48px] px-3.5 inline-flex items-center gap-1.5 rounded-full liquid-glass-btn text-[15px] font-medium text-[#1D1D1F] cursor-pointer"
+            className="min-h-[48px] px-3.5 inline-flex items-center gap-1.5 rounded-full solid-surface-btn text-[15px] font-medium text-[#1D1D1F] cursor-pointer"
           >
             <X className="w-5 h-5" aria-hidden="true" />
             <span>Close</span>
@@ -57,7 +57,7 @@ export function PolicyModal({ policyKey, onClose }: PolicyModalProps) {
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[48px] px-6 rounded-full liquid-glass-btn text-[#1D1D1F] text-[16px] font-semibold cursor-pointer"
+            className="min-h-[48px] px-6 rounded-full solid-surface-btn text-[#1D1D1F] text-[16px] font-semibold cursor-pointer"
           >
             Done
           </button>
