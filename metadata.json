@@ -1,0 +1,8 @@
+{
+  "name": "Remix Loom \u0026 Reed — Everyday Canvas \u0026 Microsuede Totes",
+  "description": "Minimal, universally accessible lifestyle totes crafted in 14 oz organic cotton canvas and water-resistant microsuede. Ships globally with tracked prepaid checkout.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
