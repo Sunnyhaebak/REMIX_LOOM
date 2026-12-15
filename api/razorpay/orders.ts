@@ -1,0 +1,16 @@
+import type { FunctionRequest, FunctionResponse } from '../vercelTypes';
+import { createRazorpayOrder } from '../../src/utils/razorpayApi';
+
+export default async function handler(
+  req: FunctionRequest,
+  res: FunctionResponse
+): Promise<void> {
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST');
+    res.status(405).json({ error: 'Method not allowed.' });
+    return;
+  }
+
+  const result = await createRazorpayOrder(req.body);
+  res.status(result.status).json(result.body);
+}
