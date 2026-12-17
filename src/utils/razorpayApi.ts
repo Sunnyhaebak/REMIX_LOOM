@@ -1,18 +1,84 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { PRODUCTS } from '../data/products.js';
 import {
+  buildOrderConfirmation,
   calculateTotals,
+  hasValidationErrors,
   type CartItem,
   type CurrencyCode,
+  type OrderConfirmation,
+  type ShippingAddress,
+  validateShippingAddress,
 } from './storeLogic.js';
+import type { QueryResultRow } from 'pg';
+import { getStoreDatabasePool } from './storeDatabase.js';
+import { getSupabaseAuthClient } from './supabaseAuthServer.js';
 
 export interface ApiResult {
   status: number;
   body: Record<string, unknown>;
 }
 
+interface StoredOrder extends QueryResultRow {
+  id: string;
+  amount_minor: number;
+  currency: CurrencyCode;
+  order_data: unknown;
+  payment_status: string;
+  razorpay_payment_id: string | null;
+}
+
+interface RazorpayPayment {
+  id: string;
+  order_id: string;
+  amount: number;
+  currency: string;
+  status: string;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
+}
+
+function getShippingAddress(value: unknown): ShippingAddress | null {
+  if (!isRecord(value)) return null;
+  if (
+    typeof value.fullName !== 'string' ||
+    typeof value.email !== 'string' ||
+    typeof value.phone !== 'string' ||
+    typeof value.street !== 'string' ||
+    typeof value.city !== 'string' ||
+    typeof value.postalCode !== 'string' ||
+    typeof value.country !== 'string'
+  ) {
+    return null;
+  }
+
+  const address: ShippingAddress = {
+    fullName: value.fullName.trim(),
+    email: value.email.trim(),
+    phone: value.phone.trim(),
+    street: value.street.trim(),
+    city: value.city.trim(),
+    postalCode: value.postalCode.trim(),
+    country: value.country.trim(),
+  };
+  return hasValidationErrors(validateShippingAddress(address)) ? null : address;
+}
+
+function isOrderConfirmation(value: unknown): value is OrderConfirmation {
+  return isRecord(value) &&
+    typeof value.orderNumber === 'string' &&
+    typeof value.placedAtIso === 'string' &&
+    (value.currency === 'INR' || value.currency === 'USD' || value.currency === 'EUR') &&
+    Array.isArray(value.items) &&
+    typeof value.subtotal === 'number' &&
+    typeof value.shippingCost === 'number' &&
+    typeof value.total === 'number' &&
+    isRecord(value.address) &&
+    typeof value.paymentMethod === 'string' &&
+    typeof value.gatewayLabel === 'string' &&
+    typeof value.trackingCode === 'string';
 }
 
 function getCredentials(): { keyId: string; keySecret: string } | null {
@@ -44,7 +110,10 @@ async function razorpayRequest<T>(
   return result;
 }
 
-export async function createRazorpayOrder(body: unknown): Promise<ApiResult> {
+export async function createRazorpayOrder(
+  body: unknown,
+  authorization?: string
+): Promise<ApiResult> {
   const credentials = getCredentials();
   if (!credentials) {
     return {
@@ -88,14 +157,73 @@ export async function createRazorpayOrder(body: unknown): Promise<ApiResult> {
     return { status: 400, body: { error: 'Your cart is empty.' } };
   }
 
+  const address = getShippingAddress(body.address);
+  if (!address) {
+    return { status: 400, body: { error: 'A valid shipping address is required.' } };
+  }
+
   const totals = calculateTotals(cart, currency as CurrencyCode, PRODUCTS);
   const amount = Math.round(totals.total * 100);
   if (!Number.isSafeInteger(amount) || amount <= 0) {
     return { status: 400, body: { error: 'The order total is invalid.' } };
   }
 
+  const database = getStoreDatabasePool();
+  if (!database) {
+    return {
+      status: 503,
+      body: { error: 'DATABASE_URL is not configured. Checkout is temporarily unavailable.' },
+    };
+  }
+
+  let customerUserId: string | null = null;
+  if (authorization) {
+    const bearerToken = /^Bearer\s+(.+)$/i.exec(authorization)?.[1];
+    if (!bearerToken) {
+      return { status: 401, body: { error: 'The customer session is invalid. Sign in again.' } };
+    }
+
+    const supabaseAuth = getSupabaseAuthClient();
+    if (!supabaseAuth) {
+      return {
+        status: 503,
+        body: { error: 'Supabase Auth server configuration is missing.' },
+      };
+    }
+
+    try {
+      const { data, error } = await supabaseAuth.auth.getUser(bearerToken);
+      if (error || !data.user?.email || !data.user.email_confirmed_at) {
+        return { status: 401, body: { error: 'Verify your email and sign in again before checkout.' } };
+      }
+      if (data.user.email.trim().toLowerCase() !== address.email.trim().toLowerCase()) {
+        return {
+          status: 400,
+          body: { error: 'Use your verified sign-in email as the checkout email.' },
+        };
+      }
+      customerUserId = data.user.id;
+    } catch (error) {
+      console.error('Supabase customer session lookup failed:', error);
+      return { status: 503, body: { error: 'Customer authentication is temporarily unavailable.' } };
+    }
+  }
+
+  const orderData = buildOrderConfirmation({
+    cart,
+    currency,
+    address,
+    paymentMethod: 'razorpay',
+    catalog: PRODUCTS,
+  });
+  const orderSuffix = randomBytes(4).toString('hex').toUpperCase();
+  orderData.orderNumber = `LR-${Date.now().toString(36).toUpperCase()}-${orderSuffix}`;
+  orderData.trackingCode = 'Pending';
+  const receipt = `mc_${Date.now()}_${randomBytes(8).toString('hex')}`;
+
+  let order: { id: string; amount: number; currency: CurrencyCode };
   try {
-    const order = await razorpayRequest<{
+    order = await razorpayRequest<{
       id: string;
       amount: number;
       currency: CurrencyCode;
@@ -104,12 +232,10 @@ export async function createRazorpayOrder(body: unknown): Promise<ApiResult> {
       body: JSON.stringify({
         amount,
         currency,
-        receipt: `mc_${Date.now()}_${randomBytes(4).toString('hex')}`,
-        notes: { store: 'MEIN CRAFTR' },
+        receipt,
+        notes: { store: 'MEIN CRAFTR', order_number: orderData.orderNumber },
       }),
     });
-
-    return { status: 200, body: { keyId: credentials.keyId, order } };
   } catch (error) {
     console.error('Razorpay order creation failed:', error);
     return {
@@ -117,6 +243,52 @@ export async function createRazorpayOrder(body: unknown): Promise<ApiResult> {
       body: { error: 'Razorpay could not create the payment order. Please try again.' },
     };
   }
+
+  if (order.amount !== amount || order.currency !== currency || !order.id) {
+    return { status: 502, body: { error: 'Razorpay returned an invalid payment order.' } };
+  }
+
+  try {
+    await database.query(
+      `insert into public.store_orders (
+        order_number,
+        customer_user_id,
+        customer_email,
+        customer_name,
+        shipping_address,
+        order_data,
+        currency,
+        amount_minor,
+        payment_status,
+        razorpay_order_id,
+        tracking_code
+      ) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+      [
+        orderData.orderNumber,
+        customerUserId,
+        address.email.trim().toLowerCase(),
+        address.fullName,
+        address,
+        orderData,
+        currency,
+        amount,
+        'pending',
+        order.id,
+        orderData.trackingCode,
+      ]
+    );
+  } catch (error) {
+    console.error(
+      'Pending order persistence failed:',
+      error instanceof Error ? error.message : 'Unknown database error.'
+    );
+    return {
+      status: 503,
+      body: { error: 'The order could not be saved, so payment checkout was not started.' },
+    };
+  }
+
+  return { status: 200, body: { keyId: credentials.keyId, order, orderData } };
 }
 
 export async function verifyRazorpayPayment(body: unknown): Promise<ApiResult> {
@@ -155,6 +327,59 @@ export async function verifyRazorpayPayment(body: unknown): Promise<ApiResult> {
     return { status: 400, body: { error: 'Payment signature verification failed.' } };
   }
 
+  const database = getStoreDatabasePool();
+  if (!database) {
+    return {
+      status: 503,
+      body: { error: 'DATABASE_URL is not configured. Payment verification is unavailable.' },
+    };
+  }
+
+  let savedOrder: StoredOrder | null;
+  try {
+    const { rows } = await database.query<StoredOrder>(
+      `select id, amount_minor, currency, order_data, payment_status, razorpay_payment_id
+       from public.store_orders
+       where razorpay_order_id = $1
+       limit 1`,
+      [orderId]
+    );
+    savedOrder = rows[0] ?? null;
+  } catch (error) {
+    console.error(
+      'Stored order lookup failed:',
+      error instanceof Error ? error.message : 'Unknown database error.'
+    );
+    return { status: 503, body: { error: 'The order record is temporarily unavailable.' } };
+  }
+  if (!savedOrder) {
+    return { status: 404, body: { error: 'This checkout order could not be found.' } };
+  }
+  if (!isOrderConfirmation(savedOrder.order_data)) {
+    console.error('Stored order data is invalid.');
+    return { status: 500, body: { error: 'The stored order record is invalid. Contact support.' } };
+  }
+  const orderData = savedOrder.order_data;
+  if (
+    savedOrder.payment_status === 'paid' &&
+    savedOrder.razorpay_payment_id === paymentId
+  ) {
+    return {
+      status: 200,
+      body: {
+        verified: true,
+        paymentId,
+        amount: savedOrder.amount_minor,
+        currency: savedOrder.currency,
+        orderData,
+      },
+    };
+  }
+  if (savedOrder.payment_status !== 'pending') {
+    return { status: 409, body: { error: 'This order cannot accept another payment.' } };
+  }
+
+  let verifiedPayment: RazorpayPayment;
   try {
     const [order, payment] = await Promise.all([
       razorpayRequest<{
@@ -162,13 +387,10 @@ export async function verifyRazorpayPayment(body: unknown): Promise<ApiResult> {
         amount: number;
         currency: string;
       }>(`/orders/${encodeURIComponent(orderId)}`, credentials),
-      razorpayRequest<{
-        id: string;
-        order_id: string;
-        amount: number;
-        currency: string;
-        status: string;
-      }>(`/payments/${encodeURIComponent(paymentId)}`, credentials),
+      razorpayRequest<RazorpayPayment>(
+        `/payments/${encodeURIComponent(paymentId)}`,
+        credentials
+      ),
     ]);
 
     if (
@@ -176,12 +398,16 @@ export async function verifyRazorpayPayment(body: unknown): Promise<ApiResult> {
       payment.id !== paymentId ||
       payment.order_id !== order.id ||
       payment.amount !== order.amount ||
-      payment.currency !== order.currency
+      payment.currency !== order.currency ||
+      order.amount !== savedOrder.amount_minor ||
+      order.currency !== savedOrder.currency ||
+      Math.round(orderData.total * 100) !== order.amount ||
+      orderData.currency !== order.currency
     ) {
       return { status: 400, body: { error: 'The payment does not match this order.' } };
     }
 
-    let verifiedPayment = payment;
+    verifiedPayment = payment;
     if (payment.status === 'authorized') {
       verifiedPayment = await razorpayRequest<typeof payment>(
         `/payments/${encodeURIComponent(paymentId)}/capture`,
@@ -214,16 +440,6 @@ export async function verifyRazorpayPayment(body: unknown): Promise<ApiResult> {
     ) {
       return { status: 400, body: { error: 'The captured payment does not match this order.' } };
     }
-
-    return {
-      status: 200,
-      body: {
-        verified: true,
-        paymentId: verifiedPayment.id,
-        amount: verifiedPayment.amount,
-        currency: verifiedPayment.currency,
-      },
-    };
   } catch (error) {
     console.error('Razorpay payment verification failed:', error);
     return {
@@ -231,4 +447,83 @@ export async function verifyRazorpayPayment(body: unknown): Promise<ApiResult> {
       body: { error: 'Razorpay could not verify the payment. Please contact support before retrying.' },
     };
   }
+
+  let updateErrorMessage: string | undefined;
+  let updatedOrder: { order_data: unknown } | null = null;
+  try {
+    const { rows } = await database.query<{ order_data: unknown } & QueryResultRow>(
+      `update public.store_orders
+       set payment_status = 'paid',
+           razorpay_payment_id = $1,
+           paid_at = now()
+       where id = $2
+         and payment_status = 'pending'
+       returning order_data`,
+      [paymentId, savedOrder.id]
+    );
+    if (!rows[0]) {
+      updateErrorMessage = 'No pending order was updated.';
+    } else {
+      updatedOrder = rows[0];
+    }
+  } catch (error) {
+    updateErrorMessage =
+      error instanceof Error ? error.message : 'Unknown database error.';
+  }
+
+  if (!updatedOrder) {
+    try {
+      const { rows } = await database.query<
+        { payment_status: string; razorpay_payment_id: string | null } & QueryResultRow
+      >(
+        `select payment_status, razorpay_payment_id
+         from public.store_orders
+         where id = $1
+         limit 1`,
+        [savedOrder.id]
+      );
+      const retryOrder = rows[0];
+      if (
+        retryOrder?.payment_status === 'paid' &&
+        retryOrder.razorpay_payment_id === paymentId
+      ) {
+        return {
+          status: 200,
+          body: {
+            verified: true,
+            paymentId,
+            amount: verifiedPayment.amount,
+            currency: verifiedPayment.currency,
+            orderData,
+          },
+        };
+      }
+    } catch (error) {
+      updateErrorMessage =
+        error instanceof Error ? error.message : updateErrorMessage;
+    }
+    console.error('Paid order persistence failed:', updateErrorMessage);
+    return {
+      status: 503,
+      body: {
+        error: 'Payment was captured but the order could not be confirmed. Verify this same payment again; do not pay a second time.',
+      },
+    };
+  }
+
+  if (!isOrderConfirmation(updatedOrder.order_data)) {
+    console.error('Updated order data is invalid.');
+    return { status: 500, body: { error: 'The confirmed order record is invalid. Contact support.' } };
+  }
+
+  return {
+    status: 200,
+    body: {
+      verified: true,
+      paymentId: verifiedPayment.id,
+      amount: verifiedPayment.amount,
+      currency: verifiedPayment.currency,
+      orderData: updatedOrder.order_data,
+    },
+  };
 }

@@ -11,6 +11,9 @@ export default async function handler(
     return;
   }
 
-  const result = await createRazorpayOrder(req.body);
+  const result = await createRazorpayOrder(
+    req.body,
+    typeof req.headers.authorization === 'string' ? req.headers.authorization : undefined
+  );
   res.status(result.status).json(result.body);
 }

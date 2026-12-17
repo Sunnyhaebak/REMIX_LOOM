@@ -38,3 +38,48 @@ test('Razorpay API rejects invalid carts and signatures before gateway requests'
     }
   }
 });
+
+test('Razorpay order creation refuses checkout when database persistence is unavailable', async () => {
+  const previousKeyId = process.env.RAZORPAY_KEY_ID;
+  const previousKeySecret = process.env.RAZORPAY_KEY_SECRET;
+  const previousDatabaseUrl = process.env.DATABASE_URL;
+  const previousFetch = globalThis.fetch;
+  let fetchCalled = false;
+  process.env.RAZORPAY_KEY_ID = 'rzp_test_validation';
+  process.env.RAZORPAY_KEY_SECRET = 'test-secret';
+  delete process.env.DATABASE_URL;
+  globalThis.fetch = async () => {
+    fetchCalled = true;
+    return new Response('{}', { status: 500 });
+  };
+
+  try {
+    const result = await createRazorpayOrder({
+      cart: [{ productId: 'quiet-morning-canvas', quantity: 1 }],
+      currency: 'INR',
+      address: {
+        fullName: 'Test Customer',
+        email: 'test@example.com',
+        phone: '+919876543210',
+        street: '1 Test Street',
+        city: 'Bengaluru',
+        postalCode: '560001',
+        country: 'India',
+      },
+    });
+
+    assert.equal(result.status, 503);
+    assert.equal(fetchCalled, false);
+  } finally {
+    if (previousKeyId === undefined) delete process.env.RAZORPAY_KEY_ID;
+    else process.env.RAZORPAY_KEY_ID = previousKeyId;
+
+    if (previousKeySecret === undefined) delete process.env.RAZORPAY_KEY_SECRET;
+    else process.env.RAZORPAY_KEY_SECRET = previousKeySecret;
+
+    if (previousDatabaseUrl === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = previousDatabaseUrl;
+
+    globalThis.fetch = previousFetch;
+  }
+});

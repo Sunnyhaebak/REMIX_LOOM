@@ -29,5 +29,40 @@ depends on your account and Razorpay configuration.
 
 Import `Sunnyhaebak/REMIX_LOOM` into Vercel. The Vercel configuration builds the Vite app to `dist`
 and deploys Razorpay order creation and payment verification as serverless functions under `/api`.
-Add `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` in the Vercel project settings for Preview and
-Production before accepting payments. Do not prefix these server-only credentials with `VITE_`.
+Add `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `DATABASE_URL` in the Vercel project settings for
+Preview and Production before accepting payments. Do not prefix server-only credentials with `VITE_`.
+
+## Customer accounts and database
+
+The storefront uses Supabase Auth for verified-email sign-in and Supabase Postgres for profiles,
+saved addresses, and paid orders. Guest checkout remains available; a customer can see guest orders
+after signing in with the same verified email address.
+
+1. Create a Supabase project.
+2. Apply `supabase/migrations/20261216000000_initial_store_schema.sql` using the Supabase CLI or its
+   SQL Editor.
+3. In Supabase Auth URL Configuration, set the production Site URL to
+   `https://remix-loom.vercel.app` and add it, plus `http://localhost:3000`, to the allowed redirect
+   URLs. Keep email confirmation enabled.
+4. The default Supabase email template sends a sign-in link. To use the numeric code field too, edit
+   the email template to include Supabase's `{{ .Token }}` value.
+5. In Supabase's **Connect** dialog, copy the **Transaction pooler** connection string and set its
+   database password. Use that URI as `DATABASE_URL` in `.env.local` and in Vercel. Do not use the
+   direct database connection URI for Vercel serverless functions.
+6. Add these variables to `.env.local` for local development and to Vercel for Production and
+   Preview:
+
+   - `DATABASE_URL` (server-only pooled Postgres connection)
+   - `VITE_SUPABASE_URL`
+   - `VITE_SUPABASE_ANON_KEY`
+
+   The `VITE_` values are public client configuration. `DATABASE_URL` is server-only; never prefix it
+   with `VITE_` or expose it in browser code. Server-side order queries use the connection URL, while
+   Supabase Auth continues to verify customer sessions with the public Supabase key.
+7. Redeploy after setting Vercel variables. Account sign-in requires the public Supabase client
+   variables; checkout fails closed until `DATABASE_URL` is configured, rather than taking payment
+   without storing its order.
+
+The migration enables row-level security: customers can manage only their own profile and saved
+addresses, and read orders only after verifying the email used at checkout. Existing browser-local
+demo data is not migrated. Razorpay card details are never stored by this app.

@@ -18,7 +18,7 @@ const isProduction =
 app.use(express.json({ limit: '16kb' }));
 
 app.post('/api/razorpay/orders', async (req: Request, res: Response) => {
-  const result = await createRazorpayOrder(req.body);
+  const result = await createRazorpayOrder(req.body, req.headers.authorization);
   res.status(result.status).json(result.body);
 });
 

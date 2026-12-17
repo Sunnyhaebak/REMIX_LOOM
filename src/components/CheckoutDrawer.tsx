@@ -19,7 +19,6 @@ import {
   OrderConfirmation,
   SavedAddress,
   ShippingAddress,
-  buildOrderConfirmation,
   calculateTotals,
   formatMoney,
   getUnitPrice,
@@ -35,6 +34,7 @@ interface RazorpayOrderResponse {
     amount: number;
     currency: CurrencyCode;
   };
+  orderData: OrderConfirmation;
 }
 
 interface RazorpayPaymentResponse {
@@ -120,12 +120,13 @@ interface CheckoutDrawerProps {
   savedAddresses: SavedAddress[];
   selectedAddressId: string;
   onSelectAddress: (id: string) => void;
-  onSaveAddress: (label: AddressTag, address: ShippingAddress) => void;
+  onSaveAddress: (label: AddressTag, address: ShippingAddress) => Promise<void>;
   onChangeCurrency: (currency: CurrencyCode) => void;
   onStepChange: (step: CheckoutStep) => void;
   onUpdateQty: (productId: string, qty: number) => void;
   onClearCart: () => void;
   onOrderPlaced?: (order: OrderConfirmation) => void;
+  accessToken: string | null;
   onClose: () => void;
 }
 
@@ -166,11 +167,13 @@ export function CheckoutDrawer({
   onUpdateQty,
   onClearCart,
   onOrderPlaced,
+  accessToken,
   onClose,
 }: CheckoutDrawerProps) {
   const [address, setAddress] = useState<ShippingAddress>(EMPTY_ADDRESS);
   const [addressTag, setAddressTag] = useState<AddressTag>('Home');
   const [errors, setErrors] = useState<AddressValidationErrors>({});
+  const [addressSaveError, setAddressSaveError] = useState('');
   const [confirmation, setConfirmation] = useState<OrderConfirmation | null>(null);
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
   const [paymentError, setPaymentError] = useState('');
@@ -205,13 +208,20 @@ export function CheckoutDrawer({
     onStepChange('address');
   };
 
-  const handleAddressSubmit = (e: FormEvent) => {
+  const handleAddressSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const validation = validateShippingAddress(address);
     setErrors(validation);
-    if (!hasValidationErrors(validation)) {
-      onSaveAddress(addressTag, address);
+    setAddressSaveError('');
+    if (hasValidationErrors(validation)) return;
+
+    try {
+      await onSaveAddress(addressTag, address);
       onStepChange('payment');
+    } catch (error) {
+      setAddressSaveError(
+        error instanceof Error ? error.message : 'Could not save your address.'
+      );
     }
   };
 
@@ -232,6 +242,7 @@ export function CheckoutDrawer({
         verified: true;
         amount: number;
         currency: CurrencyCode;
+        orderData: OrderConfirmation;
       }>(verificationResponse);
       const expectedAmount = Math.round(
         calculateTotals(attempt.cart, attempt.currency, PRODUCTS).total * 100
@@ -240,13 +251,7 @@ export function CheckoutDrawer({
         throw new Error('The confirmed payment does not match your order total.');
       }
 
-      const receipt = buildOrderConfirmation({
-        cart: attempt.cart,
-        currency: attempt.currency,
-        address: attempt.address,
-        paymentMethod: 'razorpay',
-        catalog: PRODUCTS,
-      });
+      const receipt = verified.orderData;
       setConfirmation(receipt);
       setPendingPayment(null);
       onOrderPlaced?.(receipt);
@@ -283,8 +288,15 @@ export function CheckoutDrawer({
     try {
       const orderResponse = await fetch('/api/razorpay/orders', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cart: attempt.cart, currency: attempt.currency }),
+        headers: {
+          'Content-Type': 'application/json',
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
+        body: JSON.stringify({
+          cart: attempt.cart,
+          currency: attempt.currency,
+          address: attempt.address,
+        }),
       });
       const { keyId, order } = await readApiResponse<RazorpayOrderResponse>(orderResponse);
       if (
@@ -564,6 +576,11 @@ export function CheckoutDrawer({
               noValidate
               className="space-y-4 liquid-glass-card rounded-2xl p-5 sm:p-6"
             >
+              {addressSaveError && (
+                <p role="alert" className="text-[14px] font-medium text-[#B42318]">
+                  {addressSaveError}
+                </p>
+              )}
               <div className="flex items-center justify-between gap-3">
                 <button
                   type="button"

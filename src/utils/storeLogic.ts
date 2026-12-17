@@ -246,6 +246,7 @@ export function buildOrderConfirmation(params: {
 }
 
 export interface CustomerSession {
+  id: string;
   email: string;
   name: string;
 }
@@ -292,8 +293,6 @@ export function filterCustomerOrders(
     (order) => order.address.email.trim().toLowerCase() === normalized
   );
 }
-
-export const DEMO_CUSTOMER_EMAIL = 'meera@example.com';
 
 export const SEED_ORDERS: OrderConfirmation[] = [
   {

@@ -10,9 +10,7 @@ import { PolicyKey } from '../data/products';
 import {
   CustomerLoginErrors,
   CustomerSession,
-  DEMO_CUSTOMER_EMAIL,
   OrderConfirmation,
-  filterCustomerOrders,
   formatMoney,
   hasValidationErrors,
   validateCustomerLogin,
@@ -22,8 +20,12 @@ import { DashboardSkeletonScreen, InlineSkeletonLoader } from './SkeletonLoader'
 interface ShippingCareViewProps {
   customer: CustomerSession | null;
   orders: OrderConfirmation[];
-  onLogin: (session: CustomerSession) => void;
-  onLogout: () => void;
+  isSupabaseConfigured: boolean;
+  isLoadingAccountData: boolean;
+  accountError: string;
+  onRequestSignIn: (email: string, name: string) => Promise<void>;
+  onVerifySignInCode: (email: string, token: string) => Promise<void>;
+  onLogout: () => Promise<void>;
   onOpenPolicy: (policy: PolicyKey) => void;
   onOpenBag: () => void;
   onShopAll: () => void;
@@ -32,7 +34,11 @@ interface ShippingCareViewProps {
 export function ShippingCareView({
   customer,
   orders,
-  onLogin,
+  isSupabaseConfigured,
+  isLoadingAccountData,
+  accountError,
+  onRequestSignIn,
+  onVerifySignInCode,
   onLogout,
   onOpenPolicy,
   onOpenBag,
@@ -40,15 +46,13 @@ export function ShippingCareView({
 }: ShippingCareViewProps) {
   const [nameInput, setNameInput] = useState('');
   const [emailInput, setEmailInput] = useState('');
+  const [otpInput, setOtpInput] = useState('');
   const [errors, setErrors] = useState<CustomerLoginErrors>({});
-  const [isLoadingDashboard, setIsLoadingDashboard] = useState(false);
+  const [authError, setAuthError] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [isSendingOtp, setIsSendingOtp] = useState(false);
+  const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
   const [isRefreshingInline, setIsRefreshingInline] = useState(false);
-
-  useEffect(() => {
-    if (!isLoadingDashboard) return;
-    const timer = window.setTimeout(() => setIsLoadingDashboard(false), 450);
-    return () => window.clearTimeout(timer);
-  }, [isLoadingDashboard]);
 
   useEffect(() => {
     if (!isRefreshingInline) return;
@@ -56,31 +60,45 @@ export function ShippingCareView({
     return () => window.clearTimeout(timer);
   }, [isRefreshingInline]);
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const validation = validateCustomerLogin({
       name: nameInput,
       email: emailInput,
     });
     setErrors(validation);
-    if (!hasValidationErrors(validation)) {
-      setIsLoadingDashboard(true);
-      onLogin({
-        name: nameInput.trim(),
-        email: emailInput.trim(),
-      });
+    setAuthError('');
+    if (hasValidationErrors(validation) || !isSupabaseConfigured) return;
+
+    setIsSendingOtp(true);
+    try {
+      await onRequestSignIn(emailInput.trim(), nameInput.trim());
+      setOtpSent(true);
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : 'Could not send the sign-in email.');
+    } finally {
+      setIsSendingOtp(false);
     }
   };
 
-  const handleFillDemo = () => {
-    setNameInput('Meera Nair');
-    setEmailInput(DEMO_CUSTOMER_EMAIL);
-    setErrors({});
+  const handleVerifyOtp = async () => {
+    setAuthError('');
+    if (!otpInput.trim()) {
+      setAuthError('Enter the verification code from your email.');
+      return;
+    }
+
+    setIsVerifyingOtp(true);
+    try {
+      await onVerifySignInCode(emailInput.trim(), otpInput.trim());
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : 'Could not verify the sign-in code.');
+    } finally {
+      setIsVerifyingOtp(false);
+    }
   };
 
-  const customerOrders = customer
-    ? filterCustomerOrders(orders, customer.email)
-    : [];
+  const customerOrders = customer ? orders : [];
 
   return (
     <section
@@ -97,17 +115,8 @@ export function ShippingCareView({
                 Shipping &amp; Care
               </h1>
               <p className="text-[17px] text-[#57534E] leading-relaxed">
-                Sign in with the email used at checkout to check your prepaid order status, tracking reference, and parcel care guide.
+                Verify your email to view orders placed with that address, track shipments, and manage saved delivery addresses.
               </p>
-              <div className="pt-2">
-                <button
-                  type="button"
-                  onClick={handleFillDemo}
-                  className="min-h-[44px] px-4 rounded-full liquid-glass-btn text-[14px] font-medium text-[#1D1D1F] transition-all cursor-pointer"
-                >
-                  Use Sample Account ({DEMO_CUSTOMER_EMAIL})
-                </button>
-              </div>
             </div>
 
             <form
@@ -115,6 +124,11 @@ export function ShippingCareView({
               noValidate
               className="lg:col-span-7 liquid-glass-card rounded-2xl p-5 sm:p-6 space-y-4"
             >
+              {!isSupabaseConfigured && (
+                <p role="alert" className="text-[14px] font-medium text-[#B42318]">
+                  Customer sign-in is not configured yet. Please contact the store owner.
+                </p>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label
@@ -167,24 +181,70 @@ export function ShippingCareView({
                 </div>
               </div>
 
+              {otpSent && (
+                <div>
+                  <label
+                    htmlFor="customer-otp"
+                    className="block text-[15px] font-semibold text-[#1D1D1F] mb-1.5"
+                  >
+                    Email Verification Code
+                  </label>
+                  <input
+                    id="customer-otp"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    value={otpInput}
+                    onChange={(e) => setOtpInput(e.target.value)}
+                    placeholder="Enter the code from your email"
+                    className="w-full min-h-[48px] px-4 rounded-xl border border-white/65 bg-white/15 backdrop-blur-md text-[16px] text-[#1D1D1F] focus:outline-2 focus:outline-[#1D1D1F]"
+                  />
+                  <p className="mt-1.5 text-[13px] text-[#57534E]">
+                    You can also use the secure sign-in link in the email.
+                  </p>
+                </div>
+              )}
+
+              {(authError || accountError) && (
+                <p role="alert" className="text-[14px] font-medium text-[#B42318]">
+                  {authError || accountError}
+                </p>
+              )}
+
               <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                 <button
                   type="submit"
-                  className="min-h-[48px] px-6 rounded-full liquid-glass-btn text-[16px] font-semibold text-[#1D1D1F] inline-flex items-center gap-2 cursor-pointer"
+                  disabled={!isSupabaseConfigured || isSendingOtp || isVerifyingOtp}
+                  className="min-h-[48px] px-6 rounded-full liquid-glass-btn text-[16px] font-semibold text-[#1D1D1F] inline-flex items-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  <span>Sign In &amp; View Orders</span>
+                  <span>{isSendingOtp ? 'Sending Email…' : otpSent ? 'Resend Sign-In Email' : 'Send Sign-In Email'}</span>
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </button>
+                {otpSent && (
+                  <button
+                    type="button"
+                    onClick={() => void handleVerifyOtp()}
+                    disabled={!isSupabaseConfigured || isSendingOtp || isVerifyingOtp}
+                    className="min-h-[48px] px-6 rounded-full liquid-glass-btn text-[16px] font-semibold text-[#1D1D1F] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {isVerifyingOtp ? 'Verifying…' : 'Verify Code'}
+                  </button>
+                )}
                 <span className="text-[13px] text-[#57534E]">
-                  Any order placed in Bag appears here automatically.
+                  Guest orders appear after you verify the checkout email.
                 </span>
               </div>
             </form>
           </div>
-        ) : isLoadingDashboard ? (
+        ) : isLoadingAccountData ? (
           <DashboardSkeletonScreen />
         ) : (
           <div className="space-y-6">
+            {accountError && (
+              <p role="alert" className="rounded-xl border border-[#B42318]/25 bg-white px-4 py-3 text-[14px] font-medium text-[#B42318]">
+                {accountError}
+              </p>
+            )}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/75 pb-5">
               <div>
                 <p className="text-[14px] font-medium text-[#57534E]">
@@ -217,7 +277,7 @@ export function ShippingCareView({
                 </button>
                 <button
                   type="button"
-                  onClick={onLogout}
+                  onClick={() => void onLogout()}
                   className="min-h-[44px] px-4 rounded-full liquid-glass-btn text-[15px] font-medium text-[#1D1D1F] inline-flex items-center gap-2 cursor-pointer"
                 >
                   <LogOut className="w-4 h-4" aria-hidden="true" />
@@ -266,7 +326,7 @@ export function ShippingCareView({
                           </p>
                         </div>
                         <span className="text-[14px] font-semibold text-[#1D1D1F]">
-                          Prepaid · Dispatched
+                          Paid · Processing
                         </span>
                       </div>
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { Session } from '@supabase/supabase-js';
 import { PRODUCTS, PolicyKey, Product, ProductLine } from './data/products';
 import {
   PixelBrandMark,
@@ -16,6 +17,8 @@ import { ProductDetailView } from './components/ProductDetailView';
 import { CheckoutDrawer } from './components/CheckoutDrawer';
 import { PolicyModal } from './components/PolicyModal';
 import { ShippingCareView } from './components/ShippingCareView';
+import { loadCustomerData, saveCustomerAddress } from './utils/customerRepository.js';
+import { isSupabaseConfigured, supabase } from './utils/supabaseClient.js';
 import {
   CatalogSkeletonScreen,
   ProductDetailSkeleton,
@@ -27,8 +30,6 @@ import {
   CurrencyCode,
   CustomerSession,
   OrderConfirmation,
-  SEED_ORDERS,
-  SEED_SAVED_ADDRESSES,
   SavedAddress,
   ShippingAddress,
   addToCart,
@@ -36,10 +37,6 @@ import {
   updateCartQuantity,
   upsertSavedAddress,
 } from './utils/storeLogic';
-
-const ORDERS_STORAGE_KEY = 'loom_reed_orders_v1';
-const CUSTOMER_STORAGE_KEY = 'loom_reed_customer_v1';
-const ADDRESSES_STORAGE_KEY = 'mein_craftr_addresses_v1';
 
 export default function App() {
   const [activePage, setActivePage] = useState<ActivePage>('home');
@@ -55,55 +52,13 @@ export default function App() {
   const [isShopLoading, setIsShopLoading] = useState(false);
   const [isProductLoading, setIsProductLoading] = useState(false);
 
-  const [orders, setOrders] = useState<OrderConfirmation[]>(() => {
-    try {
-      const saved = window.localStorage.getItem(ORDERS_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved) as OrderConfirmation[];
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch {
-      // Ignore storage errors
-    }
-    return SEED_ORDERS;
-  });
-
-  const [customer, setCustomer] = useState<CustomerSession | null>(() => {
-    try {
-      const saved = window.localStorage.getItem(CUSTOMER_STORAGE_KEY);
-      if (saved) {
-        return JSON.parse(saved) as CustomerSession;
-      }
-    } catch {
-      // Ignore storage errors
-    }
-    return null;
-  });
-
-  const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>(() => {
-    try {
-      const saved = window.localStorage.getItem(ADDRESSES_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved) as SavedAddress[];
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch {
-      // Ignore storage errors
-    }
-    return SEED_SAVED_ADDRESSES;
-  });
-
-  const [selectedAddressId, setSelectedAddressId] = useState<string>(
-    () => SEED_SAVED_ADDRESSES[0].id
-  );
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(ADDRESSES_STORAGE_KEY, JSON.stringify(savedAddresses));
-    } catch {
-      // Ignore storage errors
-    }
-  }, [savedAddresses]);
+  const [orders, setOrders] = useState<OrderConfirmation[]>([]);
+  const [customer, setCustomer] = useState<CustomerSession | null>(null);
+  const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
+  const [selectedAddressId, setSelectedAddressId] = useState('');
+  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [isLoadingAccountData, setIsLoadingAccountData] = useState(Boolean(supabase));
+  const [accountError, setAccountError] = useState('');
 
   useEffect(() => {
     if (!savedAddresses.some((entry) => entry.id === selectedAddressId) && savedAddresses[0]) {
@@ -112,24 +67,84 @@ export default function App() {
   }, [savedAddresses, selectedAddressId]);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(ORDERS_STORAGE_KEY, JSON.stringify(orders));
-    } catch {
-      // Ignore storage errors
+    if (!supabase) {
+      setIsLoadingAccountData(false);
+      return;
     }
-  }, [orders]);
 
-  useEffect(() => {
-    try {
-      if (customer) {
-        window.localStorage.setItem(CUSTOMER_STORAGE_KEY, JSON.stringify(customer));
-      } else {
-        window.localStorage.removeItem(CUSTOMER_STORAGE_KEY);
+    let active = true;
+    let sessionLoadId = 0;
+    const loadSessionData = async (session: Session | null) => {
+      if (!active) return;
+      const currentLoadId = ++sessionLoadId;
+      const isCurrentLoad = () => active && sessionLoadId === currentLoadId;
+      if (!session) {
+        setCustomer(null);
+        setAccessToken(null);
+        setOrders([]);
+        setSavedAddresses([]);
+        setSelectedAddressId('');
+        setAccountError('');
+        setIsLoadingAccountData(false);
+        return;
       }
-    } catch {
-      // Ignore storage errors
-    }
-  }, [customer]);
+
+      setIsLoadingAccountData(true);
+      setAccessToken(session.access_token);
+      try {
+        const data = await loadCustomerData(session);
+        if (!isCurrentLoad()) return;
+        setCustomer(data.customer);
+        setOrders(data.orders);
+        setSavedAddresses(data.addresses);
+        setSelectedAddressId(data.addresses[0]?.id ?? '');
+        setAccountError('');
+      } catch (error) {
+        if (!isCurrentLoad()) return;
+        const email = session.user.email ?? '';
+        const metadataName = session.user.user_metadata.full_name;
+        setCustomer({
+          id: session.user.id,
+          email,
+          name: typeof metadataName === 'string' ? metadataName : email,
+        });
+        setOrders([]);
+        setSavedAddresses([]);
+        setAccountError(
+          error instanceof Error ? error.message : 'Could not load your account data.'
+        );
+      } finally {
+        if (isCurrentLoad()) setIsLoadingAccountData(false);
+      }
+    };
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_IN') {
+        setActivePage('shipping-care');
+        window.setTimeout(() => {
+          document.getElementById('shipping-care')?.scrollIntoView({ behavior: 'smooth' });
+        }, 100);
+      }
+      window.setTimeout(() => {
+        void loadSessionData(session);
+      }, 0);
+    });
+
+    void supabase.auth.getSession().then(({ data, error }) => {
+      if (!active) return;
+      if (error) {
+        setAccountError(`Could not restore your sign-in: ${error.message}`);
+        setIsLoadingAccountData(false);
+        return;
+      }
+      void loadSessionData(data.session);
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
 
   useEffect(() => {
     if (!isShopLoading) return;
@@ -183,10 +198,55 @@ export default function App() {
     setIsShopLoading(true);
   };
 
-  const handleSaveAddress = (label: AddressTag, nextAddress: ShippingAddress) => {
+  const handleSaveAddress = async (label: AddressTag, nextAddress: ShippingAddress) => {
     const result = upsertSavedAddress(savedAddresses, label, nextAddress);
-    setSavedAddresses(result.list);
-    setSelectedAddressId(result.selectedId);
+    if (!customer || !supabase) {
+      setSavedAddresses(result.list);
+      setSelectedAddressId(result.selectedId);
+      return;
+    }
+
+    try {
+      const savedAddress = await saveCustomerAddress(customer.id, label, nextAddress);
+      setSavedAddresses((current) => [
+        ...current.filter((entry) => entry.label !== label),
+        savedAddress,
+      ]);
+      setSelectedAddressId(savedAddress.id);
+      setAccountError('');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Could not save your address.';
+      setAccountError(message);
+      throw error;
+    }
+  };
+
+  const handleRequestSignIn = async (email: string, name: string) => {
+    if (!supabase) {
+      throw new Error('Customer sign-in is not configured. Please contact the store owner.');
+    }
+    const { error } = await supabase.auth.signInWithOtp({
+      email,
+      options: {
+        emailRedirectTo: window.location.origin,
+        data: { full_name: name },
+      },
+    });
+    if (error) throw new Error(error.message);
+  };
+
+  const handleVerifySignInCode = async (email: string, token: string) => {
+    if (!supabase) {
+      throw new Error('Customer sign-in is not configured. Please contact the store owner.');
+    }
+    const { error } = await supabase.auth.verifyOtp({ email, token, type: 'email' });
+    if (error) throw new Error(error.message);
+  };
+
+  const handleSignOut = async () => {
+    if (!supabase) return;
+    const { error } = await supabase.auth.signOut();
+    if (error) setAccountError(`Could not sign out: ${error.message}`);
   };
 
   const handleAddToBag = (product: Product, quantity = 1) => {
@@ -248,8 +308,12 @@ export default function App() {
           <ShippingCareView
             customer={customer}
             orders={orders}
-            onLogin={setCustomer}
-            onLogout={() => setCustomer(null)}
+            isSupabaseConfigured={isSupabaseConfigured}
+            isLoadingAccountData={isLoadingAccountData}
+            accountError={accountError}
+            onRequestSignIn={handleRequestSignIn}
+            onVerifySignInCode={handleVerifySignInCode}
+            onLogout={handleSignOut}
             onOpenPolicy={setActivePolicy}
             onOpenBag={handleOpenBag}
             onShopAll={() => handleNavigate('shop')}
@@ -482,6 +546,7 @@ export default function App() {
         currency={currency}
         savedAddresses={savedAddresses}
         selectedAddressId={selectedAddressId}
+        accessToken={accessToken}
         onSelectAddress={setSelectedAddressId}
         onSaveAddress={handleSaveAddress}
         onChangeCurrency={setCurrency}
