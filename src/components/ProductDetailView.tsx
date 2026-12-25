@@ -42,11 +42,11 @@ export function ProductDetailView({
   const photos = [
     {
       src: product.cutoutImage,
-      alt: `${product.name} exterior front studio photograph`,
+      alt: product.galleryAlts?.[0] ?? `${product.name} exterior front studio photograph`,
     },
     {
       src: product.insideCutoutImage,
-      alt: `${product.name} interior pocket studio photograph`,
+      alt: product.galleryAlts?.[1] ?? `${product.name} interior pocket studio photograph`,
     },
   ];
 
@@ -178,7 +178,9 @@ export function ProductDetailView({
               {photos.map((photo, idx) => (
                 <div
                   key={photo.src}
-                  className="w-full h-full shrink-0 flex items-center justify-center p-6 sm:p-8"
+                  className={`w-full h-full shrink-0 flex items-center justify-center ${
+                    product.isApparel ? 'p-3 sm:p-5' : 'p-6 sm:p-8'
+                  }`}
                 >
                   {failedSlides[idx] ? (
                     <div className="w-full h-full flex flex-col items-center justify-center text-center text-[#1D1D1F]">
@@ -232,15 +234,23 @@ export function ProductDetailView({
             </p>
           </div>
 
-          <p className="text-[16px] leading-relaxed text-[#57534E]">
-            {product.description}
-          </p>
+          {product.fullDescription && product.fullDescription.length > 0 ? (
+            <div className="space-y-2.5 text-[15.5px] leading-relaxed text-[#57534E]">
+              {product.fullDescription.map((paragraph, idx) => (
+                <p key={idx}>{paragraph}</p>
+              ))}
+            </div>
+          ) : (
+            <p className="text-[16px] leading-relaxed text-[#57534E]">
+              {product.description}
+            </p>
+          )}
 
-          {/* Exact Dimensions in cm and inches */}
+          {/* Apparel Details or Bag Exact Dimensions */}
           <div className="border-t border-b border-[#E7E2D8] py-3.5">
             <div className="flex items-center justify-between gap-2 mb-2">
               <h2 className="text-[14px] font-semibold text-[#1D1D1F]">
-                Exact Dimensions (cm &amp; inches)
+                {product.detailSpecs ? 'Details' : 'Exact Dimensions (cm & inches)'}
               </h2>
               {isPixel && (
                 <div className="flex items-center gap-1" aria-hidden="true">
@@ -250,27 +260,40 @@ export function ProductDetailView({
                 </div>
               )}
             </div>
-            <dl className="grid grid-cols-2 gap-y-2 gap-x-3 text-[14px]">
-              <dt className="text-[#57534E]">Width × Height</dt>
-              <dd className="text-right font-medium text-[#1D1D1F] tabular-nums">
-                {product.dimensions.widthCm} × {product.dimensions.heightCm} cm ({product.dimensions.widthIn}&quot; × {product.dimensions.heightIn}&quot;)
-              </dd>
+            {product.detailSpecs ? (
+              <dl className="grid grid-cols-2 gap-y-2 gap-x-3 text-[14px]">
+                {product.detailSpecs.map((spec) => (
+                  <div key={spec.label} className="contents">
+                    <dt className="text-[#57534E]">{spec.label}</dt>
+                    <dd className="text-right font-medium text-[#1D1D1F]">
+                      {spec.value}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            ) : (
+              <dl className="grid grid-cols-2 gap-y-2 gap-x-3 text-[14px]">
+                <dt className="text-[#57534E]">Width × Height</dt>
+                <dd className="text-right font-medium text-[#1D1D1F] tabular-nums">
+                  {product.dimensions.widthCm} × {product.dimensions.heightCm} cm ({product.dimensions.widthIn}&quot; × {product.dimensions.heightIn}&quot;)
+                </dd>
 
-              <dt className="text-[#57534E]">Base Gusset Depth</dt>
-              <dd className="text-right font-medium text-[#1D1D1F] tabular-nums">
-                {product.dimensions.depthCm} cm ({product.dimensions.depthIn}&quot;)
-              </dd>
+                <dt className="text-[#57534E]">Base Gusset Depth</dt>
+                <dd className="text-right font-medium text-[#1D1D1F] tabular-nums">
+                  {product.dimensions.depthCm} cm ({product.dimensions.depthIn}&quot;)
+                </dd>
 
-              <dt className="text-[#57534E]">Shoulder Strap Drop</dt>
-              <dd className="text-right font-medium text-[#1D1D1F] tabular-nums">
-                {product.dimensions.strapDropCm} cm ({product.dimensions.strapDropIn}&quot;)
-              </dd>
+                <dt className="text-[#57534E]">Shoulder Strap Drop</dt>
+                <dd className="text-right font-medium text-[#1D1D1F] tabular-nums">
+                  {product.dimensions.strapDropCm} cm ({product.dimensions.strapDropIn}&quot;)
+                </dd>
 
-              <dt className="text-[#57534E]">Capacity &amp; Weight</dt>
-              <dd className="text-right font-medium text-[#1D1D1F] tabular-nums">
-                {product.weightGrams} g · {product.dimensions.laptopFit}
-              </dd>
-            </dl>
+                <dt className="text-[#57534E]">Capacity &amp; Weight</dt>
+                <dd className="text-right font-medium text-[#1D1D1F] tabular-nums">
+                  {product.weightGrams} g · {product.dimensions.laptopFit}
+                </dd>
+              </dl>
+            )}
           </div>
 
           {/* Quantity Stepper */}

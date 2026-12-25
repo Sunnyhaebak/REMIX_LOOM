@@ -1,13 +1,17 @@
 import { useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { PRODUCTS, PolicyKey, Product, ProductLine } from './data/products';
+import { PRODUCTS, PolicyKey, Product } from './data/products';
 import {
   PixelBrandMark,
   PixelCrateIcon,
+  PixelEditionMark,
   PixelGlobeIcon,
   PixelInstagramIcon,
+  PixelJacketMark,
+  PixelPantsMark,
   PixelRulerIcon,
   PixelShieldIcon,
+  PixelTeeMark,
   PixelTwitterIcon,
 } from './components/PixelCraftIcons';
 import { Navbar, ActivePage } from './components/Navbar';
@@ -18,6 +22,7 @@ import { CheckoutDrawer } from './components/CheckoutDrawer';
 import { PolicyModal } from './components/PolicyModal';
 import { ShippingCareView } from './components/ShippingCareView';
 import { loadCustomerData, saveCustomerAddress } from './utils/customerRepository.js';
+import { fetchStoreCatalog } from './utils/catalogRepository.js';
 import { isSupabaseConfigured, supabase } from './utils/supabaseClient.js';
 import {
   CatalogSkeletonScreen,
@@ -30,18 +35,33 @@ import {
   CurrencyCode,
   CustomerSession,
   OrderConfirmation,
+  ProductFilter,
   SavedAddress,
   ShippingAddress,
   addToCart,
+  filterCatalogProducts,
   getCartCount,
   updateCartQuantity,
   upsertSavedAddress,
 } from './utils/storeLogic';
 
+const HOME_CATEGORY_RAIL: Array<{
+  filter: Exclude<ProductFilter, 'all'>;
+  label: string;
+  Icon: typeof PixelBrandMark;
+}> = [
+  { filter: 'totes', label: 'Totes', Icon: PixelBrandMark },
+  { filter: 'pants', label: 'All Pants', Icon: PixelPantsMark },
+  { filter: 'tee', label: 'Tee', Icon: PixelTeeMark },
+  { filter: 'jacket', label: 'Jackets', Icon: PixelJacketMark },
+  { filter: 'pixel', label: 'Pixel Edition', Icon: PixelEditionMark },
+];
+
 export default function App() {
+  const [catalog, setCatalog] = useState<Product[]>(PRODUCTS);
   const [activePage, setActivePage] = useState<ActivePage>('home');
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
-  const [lineFilter, setLineFilter] = useState<'all' | ProductLine>('all');
+  const [lineFilter, setLineFilter] = useState<ProductFilter>('all');
   const [currency, setCurrency] = useState<CurrencyCode>('USD');
   const [cart, setCart] = useState<CartItem[]>([
     { productId: 'quiet-morning-canvas', quantity: 1 },
@@ -59,6 +79,25 @@ export default function App() {
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [isLoadingAccountData, setIsLoadingAccountData] = useState(Boolean(supabase));
   const [accountError, setAccountError] = useState('');
+
+  useEffect(() => {
+    if (!supabase) return;
+    let active = true;
+    void fetchStoreCatalog()
+      .then((items) => {
+        if (!active || items.length === 0) return;
+        setCatalog(items);
+        setSelectedProduct((current) =>
+          current ? items.find((item) => item.id === current.id) ?? current : null
+        );
+      })
+      .catch(() => {
+        // Keep local fallback catalog when Supabase catalog is unavailable.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!savedAddresses.some((entry) => entry.id === selectedAddressId) && savedAddresses[0]) {
@@ -160,10 +199,40 @@ export default function App() {
 
   const cartCount = getCartCount(cart);
 
-  const filteredProducts =
-    lineFilter === 'all'
-      ? PRODUCTS
-      : PRODUCTS.filter((product) => product.line === lineFilter);
+  const filteredProducts = filterCatalogProducts(catalog, lineFilter);
+  const pantsCount = filterCatalogProducts(catalog, 'pants').length;
+  const teeCount = filterCatalogProducts(catalog, 'tee').length;
+  const pixelCount = filterCatalogProducts(catalog, 'pixel').length;
+  const totesCount = filterCatalogProducts(catalog, 'totes').length;
+  const jacketsCount = filterCatalogProducts(catalog, 'jacket').length;
+
+  const shopMeta: Record<ProductFilter, { title: string; subtitle: string }> = {
+    all: {
+      title: 'Shop All',
+      subtitle: `${catalog.length} focused essentials across Totes, All Pants, Tee, and Pixel Edition.`,
+    },
+    totes: {
+      title: 'All Totes',
+      subtitle: `${totesCount} everyday totes across Heavyweight Canvas, Elevated Microsuede, and Pixel Edition.`,
+    },
+    pants: {
+      title: 'All Pants',
+      subtitle: `${pantsCount} relaxed wide-leg silhouette crafted from breathable linen-cotton.`,
+    },
+    tee: {
+      title: 'Tee',
+      subtitle: 'Essential heavyweight tees — first drop coming soon.',
+    },
+    jacket: {
+      title: 'Jackets',
+      subtitle: 'Statement outerwear — first drop coming soon.',
+    },
+    pixel: {
+      title: 'Pixel Edition',
+      subtitle: `${pixelCount} signature Pixel Edition carry essentials.`,
+    },
+  };
+  const currentShopMeta = shopMeta[lineFilter];
 
   const handleNavigate = (page: ActivePage, sectionId?: string) => {
     setActivePage(page);
@@ -192,10 +261,18 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleFilterChange = (nextFilter: 'all' | ProductLine) => {
+  const handleFilterChange = (nextFilter: ProductFilter) => {
     if (nextFilter === lineFilter) return;
     setLineFilter(nextFilter);
     setIsShopLoading(true);
+  };
+
+  const handleOpenCategory = (nextFilter: Exclude<ProductFilter, 'all'>) => {
+    setLineFilter(nextFilter);
+    setSelectedProduct(null);
+    setActivePage('shop');
+    setIsShopLoading(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleSaveAddress = async (label: AddressTag, nextAddress: ShippingAddress) => {
@@ -284,12 +361,40 @@ export default function App() {
       />
 
       <main className="flex-1 relative">
-        {/* Pixelated MEIN CRAFTR tote & craft-box mark positioned below the brand wordmark (no text, no background) */}
-        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 h-0 overflow-visible relative z-30 pointer-events-none select-none">
-          <div className="pt-3 pl-0.5">
-            <PixelBrandMark className="w-10 h-10 sm:w-11 sm:h-11 text-[#1D1D1F] opacity-90" />
+        {/* Left-side pixel mark on sub-pages, or 5-icon clickable category rail on Home */}
+        {activePage === 'home' ? (
+          <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 sm:h-0 sm:overflow-visible relative z-30">
+            <nav
+              aria-label="Shop categories"
+              className="pt-3 pl-0.5 flex flex-row sm:flex-col items-center sm:items-start justify-center sm:justify-start gap-2.5 sm:gap-2"
+            >
+              {HOME_CATEGORY_RAIL.map(({ filter, label, Icon }) => (
+                <button
+                  key={filter}
+                  type="button"
+                  onClick={() => handleOpenCategory(filter)}
+                  aria-label={`Shop ${label}`}
+                  title={label}
+                  className="group relative flex items-center gap-2 p-1 rounded-xl text-[#1D1D1F]/90 hover:text-[#1D1D1F] hover:bg-white/45 transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D1D1F]"
+                >
+                  <Icon className="w-9 h-9 sm:w-10 sm:h-10 shrink-0 transition-transform duration-150 group-hover:scale-105" />
+                  <span
+                    aria-hidden="true"
+                    className="hidden sm:inline-block pointer-events-none opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 group-focus-visible:opacity-100 group-focus-visible:translate-x-0 transition-all duration-150 px-2.5 py-1 rounded-full solid-surface-btn text-[12.5px] font-medium text-[#1D1D1F] whitespace-nowrap"
+                  >
+                    {label}
+                  </span>
+                </button>
+              ))}
+            </nav>
           </div>
-        </div>
+        ) : (
+          <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 h-0 overflow-visible relative z-30 pointer-events-none select-none">
+            <div className="pt-3 pl-0.5">
+              <PixelBrandMark className="w-10 h-10 sm:w-11 sm:h-11 text-[#1D1D1F] opacity-90" />
+            </div>
+          </div>
+        )}
         {activePage === 'product' && selectedProduct && (
           isProductLoading ? (
             <ProductDetailSkeleton />
@@ -328,25 +433,25 @@ export default function App() {
             <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-8">
               <div>
                 <h1 className="font-display text-3xl sm:text-4xl font-medium text-[#1D1D1F]">
-                  Shop All Totes
+                  {currentShopMeta.title}
                 </h1>
                 <p className="mt-2 text-[17px] text-[#57534E]">
-                  {PRODUCTS.length} focused essentials across Heavyweight Canvas, Elevated Microsuede, and Pixel Edition.
+                  {currentShopMeta.subtitle}
                 </p>
               </div>
 
-              {/* Line Filter + Currency Switcher */}
+              {/* Category Filter + Currency Switcher */}
               <div className="flex flex-wrap lg:flex-nowrap items-center gap-3 shrink-0">
                 <div
                   role="group"
-                  aria-label="Filter totes by material line"
+                  aria-label="Filter collection by category"
                   className="inline-flex flex-wrap items-center gap-1.5 p-1 liquid-glass rounded-2xl"
                 >
                   {[
-                    { id: 'all' as const, label: `All Totes (${PRODUCTS.length})` },
-                    { id: 'canvas' as const, label: 'Heavyweight Canvas (3)' },
-                    { id: 'microsuede' as const, label: 'Microsuede (2)' },
-                    { id: 'pixel' as const, label: 'Pixel Edition (2)' },
+                    { id: 'all' as const, label: `All (${catalog.length})` },
+                    { id: 'pants' as const, label: `All Pants (${pantsCount})` },
+                    { id: 'tee' as const, label: `Tee (${teeCount})` },
+                    { id: 'pixel' as const, label: `Pixel Edition (${pixelCount})` },
                   ].map((tab) => {
                     const active = lineFilter === tab.id;
                     return (
@@ -388,8 +493,50 @@ export default function App() {
               </div>
             </div>
 
+            {(lineFilter === 'totes' || lineFilter === 'jacket') && (
+              <div className="mb-6 flex items-center gap-3">
+                <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full liquid-glass text-[14px] font-medium text-[#1D1D1F]">
+                  <span>
+                    Showing: {lineFilter === 'totes' ? `All Totes (${totesCount})` : `Jackets (${jacketsCount})`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleFilterChange('all')}
+                    className="underline underline-offset-2 text-[#57534E] hover:text-[#1D1D1F] cursor-pointer"
+                  >
+                    View All
+                  </button>
+                </span>
+              </div>
+            )}
+
             {isShopLoading ? (
               <CatalogSkeletonScreen />
+            ) : filteredProducts.length === 0 ? (
+              <div className="liquid-glass-card rounded-3xl p-10 sm:p-14 text-center max-w-xl mx-auto my-6">
+                <div className="flex justify-center mb-4 text-[#1D1D1F]/80">
+                  {lineFilter === 'jacket' ? (
+                    <PixelJacketMark className="w-12 h-12" />
+                  ) : (
+                    <PixelTeeMark className="w-12 h-12" />
+                  )}
+                </div>
+                <h2 className="font-display text-2xl font-medium text-[#1D1D1F]">
+                  {lineFilter === 'jacket' ? 'Jackets Coming Soon' : 'Tee Collection Coming Soon'}
+                </h2>
+                <p className="mt-2 text-[15.5px] text-[#57534E] leading-relaxed">
+                  {lineFilter === 'jacket'
+                    ? 'Our first jacket drop is being finalized. Explore the full collection while we prepare the launch.'
+                    : 'Our first tee drop is on the way. Browse our available totes and wrap trousers in the meantime.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => handleFilterChange('all')}
+                  className="mt-6 min-h-[48px] px-6 rounded-full liquid-glass-btn text-[#1D1D1F] text-[15.5px] font-semibold cursor-pointer"
+                >
+                  View All ({catalog.length})
+                </button>
+              </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">
                 {filteredProducts.map((product) => (
@@ -410,7 +557,7 @@ export default function App() {
           <>
             {/* Airy Swipeable Product Showcase (no price tags, no clutter) */}
             <HomeShowcase
-              products={PRODUCTS}
+              products={catalog}
               onSelectProduct={handleSelectProduct}
             />
 
@@ -543,6 +690,7 @@ export default function App() {
         open={drawerOpen}
         step={checkoutStep}
         cart={cart}
+        catalog={catalog}
         currency={currency}
         savedAddresses={savedAddresses}
         selectedAddressId={selectedAddressId}

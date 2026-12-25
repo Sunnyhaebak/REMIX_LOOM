@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { PRODUCTS } from '../data/products.js';
+import { getServerCatalog } from './serverCatalog.js';
 import {
   buildOrderConfirmation,
   calculateTotals,
@@ -131,6 +131,7 @@ export async function createRazorpayOrder(
     return { status: 400, body: { error: 'The selected currency is not supported.' } };
   }
 
+  const catalog = await getServerCatalog();
   const cart: CartItem[] = [];
   const productIds = new Set<string>();
   for (const entry of body.cart) {
@@ -142,7 +143,7 @@ export async function createRazorpayOrder(
       entry.quantity < 1 ||
       entry.quantity > 20 ||
       productIds.has(entry.productId) ||
-      !PRODUCTS.some((product) => product.id === entry.productId)
+      !catalog.some((product) => product.id === entry.productId)
     ) {
       return {
         status: 400,
@@ -162,7 +163,7 @@ export async function createRazorpayOrder(
     return { status: 400, body: { error: 'A valid shipping address is required.' } };
   }
 
-  const totals = calculateTotals(cart, currency as CurrencyCode, PRODUCTS);
+  const totals = calculateTotals(cart, currency as CurrencyCode, catalog);
   const amount = Math.round(totals.total * 100);
   if (!Number.isSafeInteger(amount) || amount <= 0) {
     return { status: 400, body: { error: 'The order total is invalid.' } };
@@ -214,7 +215,7 @@ export async function createRazorpayOrder(
     currency,
     address,
     paymentMethod: 'razorpay',
-    catalog: PRODUCTS,
+    catalog,
   });
   const orderSuffix = randomBytes(4).toString('hex').toUpperCase();
   orderData.orderNumber = `LR-${Date.now().toString(36).toUpperCase()}-${orderSuffix}`;

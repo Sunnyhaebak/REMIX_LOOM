@@ -9,7 +9,7 @@ import {
   MapPin,
 } from 'lucide-react';
 import { PixelShieldIcon } from './PixelCraftIcons';
-import { PRODUCTS } from '../data/products';
+import { PRODUCTS, type Product } from '../data/products';
 import {
   AddressTag,
   AddressValidationErrors,
@@ -116,6 +116,7 @@ interface CheckoutDrawerProps {
   open: boolean;
   step: CheckoutStep;
   cart: CartItem[];
+  catalog?: Product[];
   currency: CurrencyCode;
   savedAddresses: SavedAddress[];
   selectedAddressId: string;
@@ -157,6 +158,7 @@ export function CheckoutDrawer({
   open,
   step,
   cart,
+  catalog = PRODUCTS,
   currency,
   savedAddresses,
   selectedAddressId,
@@ -190,7 +192,7 @@ export function CheckoutDrawer({
 
   if (!open) return null;
 
-  const totals = calculateTotals(cart, currency, PRODUCTS);
+  const totals = calculateTotals(cart, currency, catalog);
   const activeSaved =
     savedAddresses.find((entry) => entry.id === selectedAddressId) ??
     savedAddresses[0] ??
@@ -245,7 +247,7 @@ export function CheckoutDrawer({
         orderData: OrderConfirmation;
       }>(verificationResponse);
       const expectedAmount = Math.round(
-        calculateTotals(attempt.cart, attempt.currency, PRODUCTS).total * 100
+        calculateTotals(attempt.cart, attempt.currency, catalog).total * 100
       );
       if (verified.amount !== expectedAmount || verified.currency !== attempt.currency) {
         throw new Error('The confirmed payment does not match your order total.');
@@ -499,7 +501,7 @@ export function CheckoutDrawer({
 
                   <ul className="space-y-3">
                     {cart.map((item) => {
-                      const product = PRODUCTS.find((p) => p.id === item.productId);
+                      const product = catalog.find((p) => p.id === item.productId);
                       if (!product) return null;
                       const unitPrice = getUnitPrice(product, currency);
                       return (
@@ -519,7 +521,7 @@ export function CheckoutDrawer({
                             </p>
                             <p className="text-[14px] text-[#57534E] tabular-nums">
                               {formatMoney(unitPrice, currency)} each ·{' '}
-                              {product.dimensions.widthCm} × {product.dimensions.heightCm} cm
+                              {product.cardMeta ?? `${product.dimensions.widthCm} × ${product.dimensions.heightCm} cm`}
                             </p>
                             <div className="mt-3 flex items-center justify-between gap-2">
                               <div className="inline-flex items-center border border-white/65 rounded-full bg-white/15">

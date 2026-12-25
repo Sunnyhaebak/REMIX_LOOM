@@ -13,6 +13,7 @@ import {
   validateCustomerLogin,
   getNextShowcaseIndex,
   filterCustomerOrders,
+  filterCatalogProducts,
   SEED_ORDERS,
   SEED_SAVED_ADDRESSES,
   upsertSavedAddress,
@@ -156,8 +157,8 @@ test('catalog includes two Pixel Edition totes and totals calculate accurately',
   assert.equal(pixelTotals.shippingCost, 8);
   assert.equal(pixelTotals.total, 52);
 
-  assert.equal(getNextShowcaseIndex(6, 'next', PRODUCTS.length), 0);
-  assert.equal(getNextShowcaseIndex(0, 'prev', PRODUCTS.length), 6);
+  assert.equal(getNextShowcaseIndex(PRODUCTS.length - 1, 'next', PRODUCTS.length), 0);
+  assert.equal(getNextShowcaseIndex(0, 'prev', PRODUCTS.length), PRODUCTS.length - 1);
 
   for (const product of PRODUCTS) {
     assert.ok(product.cutoutImage.endsWith('.png'), `${product.id} cutoutImage must be png`);
@@ -166,6 +167,45 @@ test('catalog includes two Pixel Edition totes and totals calculate accurately',
       `${product.id} insideCutoutImage must be png`
     );
   }
+});
+
+test('Wrap Trousers pricing, decimal formatting, and category filters work accurately', () => {
+  const trousers = PRODUCTS.find((p) => p.id === 'wrap-trousers-chocolate');
+  assert.ok(trousers, 'wrap-trousers-chocolate should be in PRODUCTS');
+  assert.equal(trousers.priceInr, 3200);
+  assert.equal(trousers.priceUsd, 59.99);
+  assert.equal(trousers.priceEur, 55);
+  assert.equal(trousers.isApparel, true);
+  assert.ok(
+    trousers.fullDescription?.some((p) => p.includes('MEIN CRAFTR')) &&
+      !trousers.fullDescription?.some((p) => /minecrafter/i.test(p))
+  );
+  assert.equal(trousers.detailSpecs?.length, 10);
+
+  const singleUsd = calculateTotals([{ productId: trousers.id, quantity: 1 }], 'USD');
+  assert.equal(singleUsd.subtotal, 59.99);
+  assert.equal(singleUsd.shippingCost, 8);
+  assert.equal(singleUsd.total, 67.99);
+  assert.equal(singleUsd.freeShippingRemaining, 15.01);
+  assert.equal(formatMoney(singleUsd.subtotal, 'USD'), '$59.99');
+  assert.equal(formatMoney(singleUsd.total, 'USD'), '$67.99');
+
+  const doubleUsd = calculateTotals([{ productId: trousers.id, quantity: 2 }], 'USD');
+  assert.equal(doubleUsd.subtotal, 119.98);
+  assert.equal(doubleUsd.shippingCost, 0);
+  assert.equal(formatMoney(doubleUsd.total, 'USD'), '$119.98');
+
+  const singleInr = calculateTotals([{ productId: trousers.id, quantity: 1 }], 'INR');
+  assert.equal(singleInr.subtotal, 3200);
+  assert.equal(singleInr.shippingCost, 0);
+  assert.equal(formatMoney(singleInr.total, 'INR'), '₹3,200');
+
+  assert.equal(filterCatalogProducts(PRODUCTS, 'all').length, 8);
+  assert.equal(filterCatalogProducts(PRODUCTS, 'totes').length, 7);
+  assert.equal(filterCatalogProducts(PRODUCTS, 'pants').length, 1);
+  assert.equal(filterCatalogProducts(PRODUCTS, 'tee').length, 0);
+  assert.equal(filterCatalogProducts(PRODUCTS, 'jacket').length, 0);
+  assert.equal(filterCatalogProducts(PRODUCTS, 'pixel').length, 2);
 });
 
 test('saved addresses seed Home, Work, Other and upsert cleanly', () => {

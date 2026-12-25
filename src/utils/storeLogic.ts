@@ -1,6 +1,7 @@
 import { Product, PRODUCTS } from '../data/products.js';
 
 export type CurrencyCode = 'USD' | 'INR' | 'EUR';
+export type ProductFilter = 'all' | 'totes' | 'pants' | 'tee' | 'jacket' | 'pixel';
 export type CheckoutStep = 'bag' | 'address' | 'payment' | 'confirmed';
 export type PaymentMethodId = 'upi' | 'card' | 'apple_google_pay' | 'paypal' | 'razorpay';
 export type AddressTag = 'Home' | 'Work' | 'Other';
@@ -77,9 +78,44 @@ export function getUnitPrice(product: Product, currency: CurrencyCode): number {
   }
 }
 
+function roundMoney(amount: number): number {
+  return Math.round(amount * 100) / 100;
+}
+
 export function formatMoney(amount: number, currency: CurrencyCode): string {
   const cfg = CURRENCY_CONFIG[currency];
-  return `${cfg.symbol}${amount.toLocaleString(cfg.locale)}`;
+  const rounded = roundMoney(amount);
+  const hasCents = !Number.isInteger(rounded);
+  return `${cfg.symbol}${rounded.toLocaleString(cfg.locale, {
+    minimumFractionDigits: hasCents ? 2 : 0,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+export function filterCatalogProducts(
+  products: Product[],
+  filter: ProductFilter
+): Product[] {
+  switch (filter) {
+    case 'totes':
+      return products.filter(
+        (product) =>
+          product.line === 'canvas' ||
+          product.line === 'microsuede' ||
+          product.line === 'pixel'
+      );
+    case 'pants':
+      return products.filter((product) => product.line === 'pants');
+    case 'tee':
+      return products.filter((product) => product.line === 'tee');
+    case 'jacket':
+      return products.filter((product) => product.line === 'jacket');
+    case 'pixel':
+      return products.filter((product) => product.line === 'pixel');
+    case 'all':
+    default:
+      return products;
+  }
 }
 
 export function addToCart(cart: CartItem[], productId: string, qty = 1): CartItem[] {
@@ -143,14 +179,17 @@ export function calculateTotals(
     };
   }
 
+  subtotal = roundMoney(subtotal);
   const qualifiesFreeShipping = subtotal >= cfg.freeShippingThreshold;
   const shippingCost = qualifiesFreeShipping ? 0 : cfg.flatShipping;
-  const freeShippingRemaining = Math.max(0, cfg.freeShippingThreshold - subtotal);
+  const freeShippingRemaining = roundMoney(
+    Math.max(0, cfg.freeShippingThreshold - subtotal)
+  );
 
   return {
     subtotal,
     shippingCost,
-    total: subtotal + shippingCost,
+    total: roundMoney(subtotal + shippingCost),
     freeShippingRemaining,
     qualifiesFreeShipping,
   };

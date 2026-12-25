@@ -1,4 +1,9 @@
-export type ProductLine = 'canvas' | 'microsuede' | 'pixel';
+export type ProductLine = 'canvas' | 'microsuede' | 'pixel' | 'pants' | 'tee' | 'jacket';
+
+export interface ProductDetailSpec {
+  label: string;
+  value: string;
+}
 
 export interface ProductDimensions {
   widthCm: number;
@@ -19,7 +24,9 @@ export interface Product {
   line: ProductLine;
   lineLabel: string;
   shortSpec: string;
+  cardMeta?: string;
   description: string;
+  fullDescription?: string[];
   priceUsd: number;
   priceInr: number;
   priceEur: number;
@@ -31,13 +38,16 @@ export interface Product {
   weightGrams: number;
   careNote: string;
   dimensions: ProductDimensions;
+  detailSpecs?: ProductDetailSpec[];
   image: string;
   cutoutImage: string;
   insideCutoutImage: string;
+  galleryAlts?: [string, string];
   badgeText?: string;
   isPixelEdition?: boolean;
   pixelPrefix?: string;
   normalTitle?: string;
+  isApparel?: boolean;
 }
 
 export const HERO_IMAGE = '/src/assets/images/hero_tote_collection_1796417870954.jpg';
@@ -295,6 +305,65 @@ export const PRODUCTS: Product[] = [
     cutoutImage: '/src/assets/images/tote_pixel_suede_cutout.png',
     insideCutoutImage: '/src/assets/images/tote_inside_pixel_suede_cutout.png',
     badgeText: 'Pixel Edition',
+  },
+  {
+    id: 'wrap-trousers-chocolate',
+    slug: 'wrap-trousers-chocolate-brown',
+    name: 'The Wrap Trousers — Chocolate Brown',
+    line: 'pants',
+    lineLabel: 'All Pants',
+    shortSpec: 'Linen-Cotton Blend · Waist 30–36',
+    cardMeta: 'Waist 30–36 · Unisex',
+    description:
+      'Relaxed wide-leg wrap trousers in a breathable linen-cotton blend with an overlapping front panel, extended fabric ties, and a side-tie bow.',
+    fullDescription: [
+      'A distinctive silhouette built around movement, comfort and versatility.',
+      'The MEIN CRAFTR Wrap Trousers combine a relaxed wide-leg silhouette with an adjustable wrap-around construction. Featuring an overlapping front panel, extended fabric ties and a side-tie bow, the design brings a contemporary interpretation to traditional wrap trousers.',
+      'Crafted from a linen-cotton blend, these trousers offer a breathable feel and a naturally flowing drape.',
+      'Designed as a unisex piece, they bring together comfort and individual expression without being restricted by conventional gendered styling.',
+    ],
+    priceUsd: 59.99,
+    priceInr: 3200,
+    priceEur: 55,
+    colorName: 'Chocolate Brown',
+    swatchHex: '#5E341D',
+    materialSpec: 'Linen-Cotton Blend',
+    closure: 'Adjustable Fabric Ties (Wrap Closure)',
+    pocketSpec: 'Overlapping Wrap Panel with Side-Tie Bow',
+    weightGrams: 420,
+    careNote: 'Hand wash or gentle cold wash. Line dry in shade to preserve natural linen-cotton drape.',
+    dimensions: {
+      widthCm: 36,
+      heightCm: 105,
+      depthCm: 0,
+      strapDropCm: 0,
+      widthIn: 36,
+      heightIn: 41.3,
+      depthIn: 0,
+      strapDropIn: 0,
+      laptopFit: 'Adjustable Waist 30–36 · Full Length',
+    },
+    detailSpecs: [
+      { label: 'Fabric', value: 'Linen-Cotton Blend' },
+      { label: 'Colour', value: 'Chocolate Brown' },
+      { label: 'Fit', value: 'Relaxed Wide Leg' },
+      { label: 'Waist', value: 'Adjustable Wrap Closure (30–36)' },
+      { label: 'Design', value: 'Overlapping Wrap Panel' },
+      { label: 'Closure', value: 'Adjustable Fabric Ties' },
+      { label: 'Detail', value: 'Side-Tie Bow' },
+      { label: 'Construction', value: 'Hand-Stitched' },
+      { label: 'Gender', value: 'Unisex' },
+      { label: 'Length', value: 'Full Length' },
+    ],
+    image: '/src/assets/images/wrap_trousers_chocolate_front.jpg',
+    cutoutImage: '/src/assets/images/wrap_trousers_chocolate_front_cutout.png',
+    insideCutoutImage: '/src/assets/images/wrap_trousers_chocolate_side_cutout.png',
+    galleryAlts: [
+      'The Wrap Trousers — Chocolate Brown front view',
+      'The Wrap Trousers — Chocolate Brown side view',
+    ],
+    badgeText: 'Hand-Stitched',
+    isApparel: true,
   },
 ];
 

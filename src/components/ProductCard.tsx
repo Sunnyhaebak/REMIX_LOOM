@@ -25,7 +25,9 @@ export function ProductCard({
         type="button"
         onClick={() => onSelectProduct(product)}
         aria-label={`View details for ${product.name}`}
-        className="w-full aspect-[4/3] p-5 flex items-center justify-center overflow-hidden cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#1D1D1F]"
+        className={`w-full aspect-[4/3] ${
+          product.isApparel ? 'p-3' : 'p-5'
+        } flex items-center justify-center overflow-hidden cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#1D1D1F]`}
       >
         {imageFailed ? (
           <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center text-[#1D1D1F]">
@@ -51,7 +53,7 @@ export function ProductCard({
             </span>
             <span aria-hidden="true"> · </span>
             <span className="tabular-nums">
-              {product.dimensions.widthCm} × {product.dimensions.heightCm} cm
+              {product.cardMeta ?? `${product.dimensions.widthCm} × ${product.dimensions.heightCm} cm`}
             </span>
           </p>
 
