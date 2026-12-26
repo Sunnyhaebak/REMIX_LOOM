@@ -81,20 +81,6 @@ export function Navbar({ activePage, cartCount, onNavigate, onOpenBag }: NavbarP
           >
             Shipping &amp; Care
           </a>
-          <a
-            href="/admin"
-            onClick={(e) => {
-              e.preventDefault();
-              handleLinkClick('admin');
-            }}
-            className={`min-h-[48px] inline-flex items-center whitespace-nowrap shrink-0 border-b-2 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D1D1F] ${
-              activePage === 'admin'
-                ? 'border-[#1D1D1F] text-[#1D1D1F]'
-                : 'border-transparent hover:text-[#1D1D1F] hover:border-[#D6D0C4]'
-            }`}
-          >
-            Admin
-          </a>
         </nav>
 
         {/* Zone 3: Translucent Liquid Glass Bag button */}
@@ -152,13 +138,6 @@ export function Navbar({ activePage, cartCount, onNavigate, onOpenBag }: NavbarP
             className="min-h-[48px] px-4 text-left text-[17px] font-medium text-[#1D1D1F] rounded-2xl liquid-glass-btn cursor-pointer"
           >
             Shipping &amp; Care
-          </button>
-          <button
-            type="button"
-            onClick={() => handleLinkClick('admin')}
-            className="min-h-[48px] px-4 text-left text-[17px] font-medium text-[#1D1D1F] rounded-2xl liquid-glass-btn cursor-pointer"
-          >
-            Admin
           </button>
         </nav>
       )}

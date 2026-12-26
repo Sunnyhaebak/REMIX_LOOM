@@ -27,3 +27,25 @@ test('admin product creation cannot be requested without authentication', async 
 
   assert.equal(result.status, 401);
 });
+
+test('paid purchases are not visible without an authorized session', async () => {
+  const result = await handleAdminApiRequest(
+    'GET',
+    '/api/admin/orders',
+    undefined,
+    undefined
+  );
+
+  assert.equal(result.status, 401);
+});
+
+test('product sizes cannot be edited without an authorized session', async () => {
+  const result = await handleAdminApiRequest(
+    'PATCH',
+    '/api/admin/products/product-id',
+    undefined,
+    { size: 'L' }
+  );
+
+  assert.equal(result.status, 401);
+});

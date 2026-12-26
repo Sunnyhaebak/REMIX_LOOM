@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Plus, Minus, Check } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Plus, Minus, Check } from 'lucide-react';
 import { Product } from '../data/products';
 import { CurrencyCode, formatMoney, getUnitPrice } from '../utils/storeLogic';
 import { PixelBagIcon, PixelShieldIcon } from './PixelCraftIcons';
@@ -208,7 +208,64 @@ export function ProductDetailView({
                 </div>
               ))}
             </div>
+            {photos.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  aria-label="Previous image"
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onClick={() => stepSlide('prev')}
+                  className="absolute left-3 top-1/2 z-10 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/80 text-[#1D1D1F] shadow-md backdrop-blur transition hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D1D1F]"
+                >
+                  <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Next image"
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onClick={() => stepSlide('next')}
+                  className="absolute right-3 top-1/2 z-10 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/80 text-[#1D1D1F] shadow-md backdrop-blur transition hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D1D1F]"
+                >
+                  <ChevronRight className="h-5 w-5" aria-hidden="true" />
+                </button>
+              </>
+            )}
           </div>
+          {photos.length > 1 && (
+            <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Product images">
+              {photos.map((photo, index) => (
+                <button
+                  key={photo.src}
+                  type="button"
+                  aria-label={`Show image ${index + 1}: ${photo.alt}`}
+                  aria-pressed={slideIndex === index}
+                  onClick={() => {
+                    setSlideIndex(index);
+                    setDragOffset(0);
+                  }}
+                  className={`h-16 w-16 overflow-hidden rounded-xl border-2 bg-white/40 p-1 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D1D1F] ${
+                    slideIndex === index
+                      ? 'border-[#1D1D1F]'
+                      : 'border-transparent hover:border-[#A8A29A]'
+                  }`}
+                >
+                  {!failedSlides[index] && (
+                    <img
+                      src={photo.src}
+                      alt=""
+                      aria-hidden="true"
+                      draggable={false}
+                      onError={() => setFailedSlides((prev) => ({ ...prev, [index]: true }))}
+                      className="h-full w-full object-contain"
+                    />
+                  )}
+                </button>
+              ))}
+              <span aria-live="polite" className="ml-auto text-sm tabular-nums text-[#57534E]">
+                {slideIndex + 1} / {photos.length}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Right: Contiguous Purchase Module */}

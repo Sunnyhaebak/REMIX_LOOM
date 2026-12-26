@@ -29,9 +29,11 @@ depends on your account and Razorpay configuration.
 
 Import `Sunnyhaebak/REMIX_LOOM` into Vercel. The Vercel configuration builds the Vite app to `dist`
 and deploys Razorpay order creation and payment verification as serverless functions under `/api`.
-Add `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `DATABASE_URL`, and
-`SUPABASE_SERVICE_ROLE_KEY` in the Vercel project settings for Preview and Production before
-accepting payments. Do not prefix server-only credentials with `VITE_`.
+Add `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `DATABASE_URL`, and `SUPABASE_SERVICE_ROLE_KEY` in the
+Vercel project settings for Preview and Production before accepting payments. Configure
+`RESEND_API_KEY` and `ADMIN_NOTIFICATION_FROM` to enable paid-order emails;
+`ADMIN_NOTIFICATION_FROM` must be a sender verified with Resend. Do not prefix server-only
+credentials with `VITE_`.
 
 ## Customer accounts and database
 
@@ -42,8 +44,9 @@ after signing in with the same verified email address.
 1. Create a Supabase project.
 2. Apply `supabase/migrations/20261216000000_initial_store_schema.sql` and then
    `supabase/migrations/20261226000000_catalog_and_media_storage.sql` and
-   `supabase/migrations/20261226120000_catalog_admins_and_apparel_weights.sql` using the Supabase CLI
-   or its SQL Editor.
+   `supabase/migrations/20261226120000_catalog_admins_and_apparel_weights.sql` and
+   `supabase/migrations/20261226130000_admin_order_notifications.sql` using the Supabase CLI or its
+   SQL Editor.
 3. In Supabase Auth URL Configuration, set the production Site URL to
    `https://remix-loom.vercel.app` and add it, plus `http://localhost:3000`, to the allowed redirect
    URLs. Add the `/admin` redirect URLs for both origins. Keep email confirmation enabled.
@@ -59,6 +62,7 @@ after signing in with the same verified email address.
    - `VITE_SUPABASE_URL`
    - `VITE_SUPABASE_ANON_KEY`
    - `SUPABASE_SERVICE_ROLE_KEY` (server-only; needed for catalog sync and admin image uploads)
+   - `RESEND_API_KEY` and `ADMIN_NOTIFICATION_FROM` (server-only; paid-order emails to the owner and approved admins)
 
    The `VITE_` values are public client configuration. `DATABASE_URL` is server-only; never prefix it
    with `VITE_` or expose it in browser code. Server-side order queries use the connection URL, while
@@ -66,10 +70,13 @@ after signing in with the same verified email address.
 7. Run `npm run sync:media` locally to upload `src/assets/images/` to the public `store-media` bucket
    and synchronize product and image records. Pants, Shirts, and Jackets are active; other product
    categories remain hidden while their Coming Soon sections are displayed.
-8. Visit `/admin` to manage the catalog. Admins sign in with an email/password and can reset it with
+8. Visit `/admin` to manage the catalog and review paid purchases. Admins sign in with an email/password and can reset it with
    **Forgot password?** The primary owner `sunnyhaebak@gmail.com` can grant or revoke additional
-   admin access; added admins first need a verified Supabase account. Product additions are separate
-   database records and do not modify existing products.
+   admin access; added admins first need a verified Supabase account. The admin link is not shown in
+   public navigation, and server-side authorization still protects all admin APIs. Product additions
+   are separate database records; apparel sizes can be edited from the catalog list. Captured
+   purchases trigger email notifications to the owner and approved admins; failed notices can be
+   retried from the admin purchase list.
 9. Redeploy after setting Vercel variables. Account sign-in requires the public Supabase client
    variables; checkout fails closed until `DATABASE_URL` is configured, rather than taking payment
    without storing its order.

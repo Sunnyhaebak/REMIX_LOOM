@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { getStoreDatabasePool } from './storeDatabase.js';
 import { getSupabaseAuthClient } from './supabaseAuthServer.js';
 import { invalidateServerCatalogCache } from './serverCatalog.js';
+import { notifyAdminsOfPaidOrder } from './adminOrderNotifications.js';
 
 const PRIMARY_ADMIN_EMAIL = 'sunnyhaebak@gmail.com';
 const MEDIA_BUCKET = 'store-media';
@@ -353,6 +354,110 @@ async function createProduct(body: unknown, adminEmail: string): Promise<AdminAp
   return { status: 201, body: { id, slug, message: 'Product added to the storefront.' } };
 }
 
+async function updateProductSize(
+  database: NonNullable<ReturnType<typeof getStoreDatabasePool>>,
+  productId: string,
+  body: unknown
+): Promise<AdminApiResult> {
+  const size = isRecord(body) ? cleanText(body.size, 80) : null;
+  if (!size) return error(400, 'Enter a valid size or fit description.');
+
+  const client = await database.connect();
+  try {
+    await client.query('begin');
+    const { rows } = await client.query<{
+      line: string;
+      is_apparel: boolean;
+      detail_specs: unknown;
+    }>(
+      `select line, is_apparel, detail_specs
+       from public.products
+       where id = $1
+       for update`,
+      [productId]
+    );
+    const product = rows[0];
+    if (!product) {
+      await client.query('rollback');
+      return error(404, 'The product was not found.');
+    }
+    if (!product.is_apparel || !ALLOWED_LINES.has(product.line)) {
+      await client.query('rollback');
+      return error(400, 'Only apparel products have editable sizes.');
+    }
+
+    const sizeLabel = product.line === 'pants' ? 'Waist' : 'Size';
+    const detailSpecs = Array.isArray(product.detail_specs)
+      ? product.detail_specs.filter(
+          (spec): spec is Record<string, unknown> =>
+            isRecord(spec) &&
+            typeof spec.label === 'string' &&
+            typeof spec.value === 'string'
+        )
+      : [];
+    const existingSizeLabel = detailSpecs.find(
+      (spec) => spec.label === 'Size' || spec.label === 'Waist'
+    )?.label;
+    const label = existingSizeLabel ?? sizeLabel;
+    const sizeSpec = { label, value: size };
+    const sizeIndex = detailSpecs.findIndex((spec) => spec.label === label);
+    if (sizeIndex === -1) {
+      detailSpecs.push(sizeSpec);
+    } else {
+      detailSpecs[sizeIndex] = sizeSpec;
+    }
+
+    await client.query(
+      `update public.products
+       set card_meta = $2::text,
+           short_spec = concat_ws(' · ', nullif(line_label, ''), nullif(material_spec, ''), $2::text),
+           detail_specs = $3::jsonb,
+           dimensions = jsonb_set(
+             coalesce(dimensions, '{}'::jsonb),
+             '{laptopFit}',
+             to_jsonb($4::text),
+             true
+           ),
+           full_description = (
+             select coalesce(
+               jsonb_agg(
+                 case
+                   when paragraph ~* '^Available in size '
+                     then to_jsonb('Available in size ' || $5::text || '.')
+                   else to_jsonb(paragraph)
+                 end
+                 order by ordinal
+               ),
+               '[]'::jsonb
+             )
+             from jsonb_array_elements_text(coalesce(full_description, '[]'::jsonb))
+               with ordinality as paragraphs(paragraph, ordinal)
+           )
+       where id = $1::text`,
+      [
+        productId,
+        `${label} ${size}`,
+        JSON.stringify(detailSpecs),
+        `${label} ${size}`,
+        size,
+      ]
+    );
+    await client.query('commit');
+  } catch (cause) {
+    try {
+      await client.query('rollback');
+    } catch (rollbackError) {
+      console.error('Could not roll back product size update:', rollbackError);
+    }
+    throw cause;
+  } finally {
+    client.release();
+  }
+
+  invalidateServerCatalogCache();
+  return { status: 200, body: { message: 'Product size updated.' } };
+}
+
 export async function handleAdminApiRequest(
   method: string,
   requestPath: string,
@@ -374,15 +479,63 @@ export async function handleAdminApiRequest(
 
     if (segments.length === 1 && segments[0] === 'products' && method === 'GET') {
       const { rows } = await database.query(
-        `select id, name, line, short_spec, price_usd, price_inr, price_eur, is_active, created_at
+        `select id, name, line, short_spec, price_usd, price_inr, price_eur,
+                is_active, is_apparel, created_at,
+                coalesce((
+                  select spec->>'value'
+                  from jsonb_array_elements(coalesce(detail_specs, '[]'::jsonb)) as specs(spec)
+                  where spec->>'label' in ('Size', 'Waist')
+                  limit 1
+                ), '') as size
          from public.products
          order by created_at desc, id desc`
       );
       return { status: 200, body: { products: rows } };
     }
 
+    if (
+      segments.length === 2 &&
+      segments[0] === 'products' &&
+      method === 'PATCH'
+    ) {
+      return await updateProductSize(database, decodeURIComponent(segments[1]), body);
+    }
+
     if (segments.length === 1 && segments[0] === 'products' && method === 'POST') {
       return await createProduct(body, auth.email);
+    }
+
+    if (segments.length === 1 && segments[0] === 'orders' && method === 'GET') {
+      const { rows } = await database.query(
+        `select id, order_number, customer_name, customer_email, currency,
+                amount_minor, order_data, paid_at, admin_notification_status,
+                admin_notification_error, admin_notification_sent_at
+         from public.store_orders
+         where payment_status = 'paid'
+         order by paid_at desc
+         limit 100`
+      );
+      return { status: 200, body: { orders: rows } };
+    }
+
+    if (
+      segments.length === 2 &&
+      segments[0] === 'orders' &&
+      segments[1] === 'notify' &&
+      method === 'POST'
+    ) {
+      const orderId = isRecord(body) && typeof body.orderId === 'string' ? body.orderId : '';
+      if (!/^[a-f\d-]{36}$/i.test(orderId)) {
+        return error(400, 'A valid order ID is required.');
+      }
+      const notification = await notifyAdminsOfPaidOrder(orderId);
+      if (notification.status === 'failed' || notification.status === 'not_paid') {
+        return { status: 503, body: { error: notification.message } };
+      }
+      return {
+        status: 200,
+        body: { status: notification.status, message: notification.message ?? 'Order email sent.' },
+      };
     }
 
     if (segments.length === 1 && segments[0] === 'admins' && method === 'GET' && auth.isOwner) {

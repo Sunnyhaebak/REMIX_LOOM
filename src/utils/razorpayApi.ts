@@ -13,6 +13,7 @@ import {
 import type { QueryResultRow } from 'pg';
 import { getStoreDatabasePool } from './storeDatabase.js';
 import { getSupabaseAuthClient } from './supabaseAuthServer.js';
+import { notifyAdminsOfPaidOrder } from './adminOrderNotifications.js';
 
 export interface ApiResult {
   status: number;
@@ -365,6 +366,7 @@ export async function verifyRazorpayPayment(body: unknown): Promise<ApiResult> {
     savedOrder.payment_status === 'paid' &&
     savedOrder.razorpay_payment_id === paymentId
   ) {
+    const notification = await notifyAdminsOfPaidOrder(savedOrder.id);
     return {
       status: 200,
       body: {
@@ -373,6 +375,7 @@ export async function verifyRazorpayPayment(body: unknown): Promise<ApiResult> {
         amount: savedOrder.amount_minor,
         currency: savedOrder.currency,
         orderData,
+        adminNotificationStatus: notification.status,
       },
     };
   }
@@ -488,6 +491,7 @@ export async function verifyRazorpayPayment(body: unknown): Promise<ApiResult> {
         retryOrder?.payment_status === 'paid' &&
         retryOrder.razorpay_payment_id === paymentId
       ) {
+        const notification = await notifyAdminsOfPaidOrder(savedOrder.id);
         return {
           status: 200,
           body: {
@@ -496,6 +500,7 @@ export async function verifyRazorpayPayment(body: unknown): Promise<ApiResult> {
             amount: verifiedPayment.amount,
             currency: verifiedPayment.currency,
             orderData,
+            adminNotificationStatus: notification.status,
           },
         };
       }
@@ -517,6 +522,7 @@ export async function verifyRazorpayPayment(body: unknown): Promise<ApiResult> {
     return { status: 500, body: { error: 'The confirmed order record is invalid. Contact support.' } };
   }
 
+  const notification = await notifyAdminsOfPaidOrder(savedOrder.id);
   return {
     status: 200,
     body: {
@@ -525,6 +531,7 @@ export async function verifyRazorpayPayment(body: unknown): Promise<ApiResult> {
       amount: verifiedPayment.amount,
       currency: verifiedPayment.currency,
       orderData: updatedOrder.order_data,
+      adminNotificationStatus: notification.status,
     },
   };
 }

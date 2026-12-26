@@ -1,7 +1,17 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import type { Product } from '../data/products.js';
-import { ArrowLeft, ImagePlus, LockKeyhole, LogOut, Plus, ShieldCheck, Trash2 } from 'lucide-react';
+import { formatMoney, type OrderConfirmation } from '../utils/storeLogic.js';
+import {
+  ArrowLeft,
+  ImagePlus,
+  LockKeyhole,
+  LogOut,
+  Plus,
+  RotateCw,
+  ShieldCheck,
+  Trash2,
+} from 'lucide-react';
 
 interface AdminViewProps {
   supabaseClient: SupabaseClient | null;
@@ -19,7 +29,23 @@ interface AdminProduct {
   price_inr: string | number;
   price_eur: string | number;
   is_active: boolean;
+  is_apparel: boolean;
+  size: string;
   created_at: string;
+}
+
+interface AdminPurchase {
+  id: string;
+  order_number: string;
+  customer_name: string;
+  customer_email: string;
+  currency: OrderConfirmation['currency'];
+  amount_minor: number;
+  order_data: OrderConfirmation;
+  paid_at: string;
+  admin_notification_status: 'not_sent' | 'sending' | 'sent' | 'failed';
+  admin_notification_error: string | null;
+  admin_notification_sent_at: string | null;
 }
 
 interface CatalogAdmin {
@@ -102,6 +128,11 @@ export function AdminView({
   const [adminInfo, setAdminInfo] = useState<AdminSessionInfo | null>(null);
   const [isCheckingAccess, setIsCheckingAccess] = useState(false);
   const [products, setProducts] = useState<AdminProduct[]>([]);
+  const [productSizes, setProductSizes] = useState<Record<string, string>>({});
+  const [savingSizeId, setSavingSizeId] = useState<string | null>(null);
+  const [orders, setOrders] = useState<AdminPurchase[]>([]);
+  const [refreshingOrders, setRefreshingOrders] = useState(false);
+  const [retryingOrderId, setRetryingOrderId] = useState<string | null>(null);
   const [admins, setAdmins] = useState<CatalogAdmin[]>([]);
   const [newAdminEmail, setNewAdminEmail] = useState('');
   const [productName, setProductName] = useState('');
@@ -119,6 +150,14 @@ export function AdminView({
   const [isSavingAdmin, setIsSavingAdmin] = useState(false);
   const [adminError, setAdminError] = useState('');
   const [adminMessage, setAdminMessage] = useState('');
+
+  useEffect(() => {
+    const robotsMeta = document.createElement('meta');
+    robotsMeta.name = 'robots';
+    robotsMeta.content = 'noindex, nofollow';
+    document.head.append(robotsMeta);
+    return () => robotsMeta.remove();
+  }, []);
 
   useEffect(() => {
     if (!supabaseClient) {
@@ -151,6 +190,8 @@ export function AdminView({
     if (!session) {
       setAdminInfo(null);
       setProducts([]);
+      setProductSizes({});
+      setOrders([]);
       setAdmins([]);
       return;
     }
@@ -161,16 +202,20 @@ export function AdminView({
     void (async () => {
       try {
         const info = await adminRequest<AdminSessionInfo>(session, '/api/admin/session');
-        const productResult = await adminRequest<{ products: AdminProduct[] }>(
-          session,
-          '/api/admin/products'
-        );
+        const [productResult, orderResult] = await Promise.all([
+          adminRequest<{ products: AdminProduct[] }>(session, '/api/admin/products'),
+          adminRequest<{ orders: AdminPurchase[] }>(session, '/api/admin/orders'),
+        ]);
         const adminResult = info.isOwner
           ? await adminRequest<{ admins: CatalogAdmin[] }>(session, '/api/admin/admins')
           : { admins: [] };
         if (!active) return;
         setAdminInfo(info);
         setProducts(productResult.products);
+        setProductSizes(
+          Object.fromEntries(productResult.products.map((product) => [product.id, product.size]))
+        );
+        setOrders(orderResult.orders);
         setAdmins(adminResult.admins);
       } catch (error) {
         if (!active) return;
@@ -184,6 +229,18 @@ export function AdminView({
       active = false;
     };
   }, [session]);
+
+  useEffect(() => {
+    if (!session || !adminInfo) return;
+    const interval = window.setInterval(() => {
+      void adminRequest<{ orders: AdminPurchase[] }>(session, '/api/admin/orders')
+        .then((result) => setOrders(result.orders))
+        .catch((error: unknown) => {
+          setAdminError(error instanceof Error ? error.message : 'Could not refresh purchases.');
+        });
+    }, 30_000);
+    return () => window.clearInterval(interval);
+  }, [session, adminInfo]);
 
   const handleSignIn = async (event: FormEvent) => {
     event.preventDefault();
@@ -267,6 +324,73 @@ export function AdminView({
       '/api/admin/products'
     );
     setProducts(result.products);
+    setProductSizes(
+      Object.fromEntries(result.products.map((product) => [product.id, product.size]))
+    );
+  };
+
+  const reloadOrders = async (currentSession: Session) => {
+    const result = await adminRequest<{ orders: AdminPurchase[] }>(
+      currentSession,
+      '/api/admin/orders'
+    );
+    setOrders(result.orders);
+  };
+
+  const handleRefreshOrders = async () => {
+    if (!session) return;
+    setRefreshingOrders(true);
+    setAdminError('');
+    try {
+      await reloadOrders(session);
+    } catch (error) {
+      setAdminError(error instanceof Error ? error.message : 'Could not refresh purchases.');
+    } finally {
+      setRefreshingOrders(false);
+    }
+  };
+
+  const handleUpdateSize = async (product: AdminProduct) => {
+    if (!session) return;
+    setAdminError('');
+    setAdminMessage('');
+    setSavingSizeId(product.id);
+    try {
+      await adminRequest(session, `/api/admin/products/${encodeURIComponent(product.id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ size: productSizes[product.id] ?? '' }),
+      });
+      await reloadAdminData(session);
+      await onCatalogChanged();
+      setAdminMessage(`${product.name} size/fit was updated.`);
+    } catch (error) {
+      setAdminError(error instanceof Error ? error.message : 'Could not update product size.');
+    } finally {
+      setSavingSizeId(null);
+    }
+  };
+
+  const handleRetryOrderEmail = async (order: AdminPurchase) => {
+    if (!session) return;
+    setAdminError('');
+    setAdminMessage('');
+    setRetryingOrderId(order.id);
+    try {
+      const result = await adminRequest<{ status: string; message: string }>(
+        session,
+        '/api/admin/orders/notify',
+        {
+          method: 'POST',
+          body: JSON.stringify({ orderId: order.id }),
+        }
+      );
+      await reloadOrders(session);
+      setAdminMessage(result.message);
+    } catch (error) {
+      setAdminError(error instanceof Error ? error.message : 'Could not send the order email.');
+    } finally {
+      setRetryingOrderId(null);
+    }
   };
 
   const handleAddProduct = async (event: FormEvent) => {
@@ -476,6 +600,111 @@ export function AdminView({
           {adminError && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-[#B42318]">{adminError}</p>}
           {adminMessage && <p role="status" className="rounded-xl bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900">{adminMessage}</p>}
 
+          <section className="liquid-glass-card rounded-3xl p-5 sm:p-8">
+            <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <h2 className="font-display text-2xl font-medium">Paid purchases</h2>
+                <p className="mt-1 text-sm text-[#6E6E73]">
+                  Recent orders refresh automatically. Email notices go to the owner and approved admins.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleRefreshOrders()}
+                disabled={refreshingOrders}
+                className="min-h-10 inline-flex items-center gap-2 rounded-full liquid-glass-btn px-4 text-sm font-semibold disabled:opacity-50"
+              >
+                <RotateCw className={`h-4 w-4 ${refreshingOrders ? 'animate-spin' : ''}`} aria-hidden="true" />
+                Refresh
+              </button>
+            </div>
+            {orders.length === 0 ? (
+              <p className="rounded-2xl bg-white/35 px-4 py-5 text-sm text-[#6E6E73]">
+                No paid purchases yet.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {orders.map((order) => (
+                  <article key={order.id} className="rounded-2xl bg-white/35 p-4 sm:p-5">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <h3 className="font-semibold text-[#1D1D1F]">{order.order_number}</h3>
+                        <p className="mt-1 text-sm text-[#57534E]">
+                          {order.customer_name} · {order.customer_email}
+                        </p>
+                        <p className="text-xs text-[#6E6E73]">
+                          Paid {new Date(order.paid_at).toLocaleString()}
+                        </p>
+                      </div>
+                      <strong className="tabular-nums text-[#1D1D1F]">
+                        {formatMoney(order.amount_minor / 100, order.currency)}
+                      </strong>
+                    </div>
+                    <ul className="my-3 space-y-1 border-y border-[#1D1D1F]/10 py-3 text-sm text-[#57534E]">
+                      {order.order_data.items.map((item) => (
+                        <li key={item.productId} className="flex justify-between gap-3">
+                          <span>{item.name} × {item.quantity}</span>
+                          <span className="shrink-0 tabular-nums">
+                            {formatMoney(item.lineTotal, order.currency)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="text-xs leading-relaxed text-[#6E6E73]">
+                      Ship to: {[
+                        order.order_data.address.street,
+                        order.order_data.address.city,
+                        order.order_data.address.postalCode,
+                        order.order_data.address.country,
+                      ].filter(Boolean).join(', ')}
+                    </p>
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <p className={`text-xs font-semibold ${
+                          order.admin_notification_status === 'sent'
+                            ? 'text-emerald-800'
+                            : order.admin_notification_status === 'failed'
+                              ? 'text-[#B42318]'
+                              : 'text-[#57534E]'
+                        }`}>
+                          Email: {order.admin_notification_status === 'sent'
+                            ? 'sent'
+                            : order.admin_notification_status === 'sending'
+                              ? 'sending'
+                              : order.admin_notification_status === 'failed'
+                                ? 'failed'
+                                : 'not sent'}
+                        </p>
+                        {order.admin_notification_error && (
+                          <p className="mt-1 max-w-xl text-xs text-[#B42318]">
+                            {order.admin_notification_error}
+                          </p>
+                        )}
+                      </div>
+                      {order.admin_notification_status !== 'sent' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleRetryOrderEmail(order)}
+                          disabled={
+                            retryingOrderId === order.id ||
+                            order.admin_notification_status === 'sending'
+                          }
+                          className="min-h-10 rounded-full liquid-glass-btn px-4 text-sm font-semibold disabled:opacity-50"
+                        >
+                          {retryingOrderId === order.id
+                            ? 'Sending…'
+                            : order.admin_notification_status === 'failed'
+                              ? 'Retry email'
+                              : 'Send email'}
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+
           <form onSubmit={(event) => void handleAddProduct(event)} className="liquid-glass-card rounded-3xl p-5 sm:p-8">
             <div className="mb-6">
               <h2 className="font-display text-2xl font-medium">Add a product</h2>
@@ -578,7 +807,7 @@ export function AdminView({
             <div className="mb-5 flex items-end justify-between gap-3">
               <div>
                 <h2 className="font-display text-2xl font-medium">Store catalog</h2>
-                <p className="mt-1 text-sm text-[#6E6E73]">Existing listings are shown for reference and are not changed by this screen.</p>
+                <p className="mt-1 text-sm text-[#6E6E73]">Edit apparel size/fit here; other existing product details stay unchanged.</p>
               </div>
               <span className="text-sm tabular-nums text-[#6E6E73]">{products.length} items</span>
             </div>
@@ -593,6 +822,36 @@ export function AdminView({
                     <p>${Number(product.price_usd).toFixed(2)} · ₹{Number(product.price_inr).toLocaleString('en-IN')} · €{Number(product.price_eur).toFixed(2)}</p>
                     <p>{product.is_active ? 'Live' : 'Hidden'}</p>
                   </div>
+                  {product.is_apparel && (
+                    <div className="flex w-full flex-wrap items-end gap-2 border-t border-[#1D1D1F]/10 pt-3">
+                      <label className="min-w-[180px] flex-1 text-xs font-medium text-[#57534E]">
+                        Size / fit
+                        <input
+                          maxLength={80}
+                          value={productSizes[product.id] ?? ''}
+                          onChange={(event) =>
+                            setProductSizes((current) => ({
+                              ...current,
+                              [product.id]: event.target.value,
+                            }))
+                          }
+                          className="mt-1 min-h-10 w-full rounded-xl border border-white/70 bg-white/55 px-3 text-sm text-[#1D1D1F]"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => void handleUpdateSize(product)}
+                        disabled={
+                          savingSizeId === product.id ||
+                          !productSizes[product.id]?.trim() ||
+                          productSizes[product.id] === product.size
+                        }
+                        className="min-h-10 rounded-full liquid-glass-btn px-4 text-sm font-semibold disabled:opacity-50"
+                      >
+                        {savingSizeId === product.id ? 'Saving…' : 'Save size'}
+                      </button>
+                    </div>
+                  )}
                 </article>
               ))}
             </div>
