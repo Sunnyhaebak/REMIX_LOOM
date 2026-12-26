@@ -6,6 +6,7 @@ import {
   type ProductLine,
 } from '../data/products.js';
 import { getStoreDatabasePool } from './storeDatabase.js';
+import { filterCatalogProducts } from './storeLogic.js';
 
 interface DbProductRow {
   id: string;
@@ -40,6 +41,7 @@ interface DbProductRow {
 }
 
 const CACHE_TTL_MS = 60_000;
+const FALLBACK_CATALOG = filterCatalogProducts(PRODUCTS, 'all');
 let cachedCatalog: { expiresAt: number; items: Product[] } | null = null;
 
 export async function getServerCatalog(): Promise<Product[]> {
@@ -49,7 +51,7 @@ export async function getServerCatalog(): Promise<Product[]> {
   }
 
   const pool = getStoreDatabasePool();
-  if (!pool) return PRODUCTS;
+  if (!pool) return FALLBACK_CATALOG;
 
   try {
     const { rows } = await pool.query<DbProductRow>(
@@ -91,7 +93,7 @@ export async function getServerCatalog(): Promise<Product[]> {
        order by p.sort_order asc, p.id asc`
     );
 
-    if (rows.length === 0) return PRODUCTS;
+    if (rows.length === 0) return FALLBACK_CATALOG;
 
     const fallbackById = new Map(PRODUCTS.map((item) => [item.id, item]));
     const items: Product[] = [];
@@ -139,10 +141,10 @@ export async function getServerCatalog(): Promise<Product[]> {
       });
     }
 
-    if (items.length === 0) return PRODUCTS;
+    if (items.length === 0) return FALLBACK_CATALOG;
     cachedCatalog = { expiresAt: now + CACHE_TTL_MS, items };
     return items;
   } catch {
-    return PRODUCTS;
+    return FALLBACK_CATALOG;
   }
 }

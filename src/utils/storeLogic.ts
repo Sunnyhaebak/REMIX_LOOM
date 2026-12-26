@@ -1,7 +1,13 @@
 import { Product, PRODUCTS } from '../data/products.js';
 
 export type CurrencyCode = 'USD' | 'INR' | 'EUR';
-export type ProductFilter = 'all' | 'totes' | 'pants' | 'tee' | 'jacket' | 'pixel';
+export type ProductFilter =
+  | 'all'
+  | 'pants'
+  | 'shirts'
+  | 'jackets'
+  | 'totes'
+  | 'shoes';
 export type CheckoutStep = 'bag' | 'address' | 'payment' | 'confirmed';
 export type PaymentMethodId = 'upi' | 'card' | 'apple_google_pay' | 'paypal' | 'razorpay';
 export type AddressTag = 'Home' | 'Work' | 'Other';
@@ -97,24 +103,21 @@ export function filterCatalogProducts(
   filter: ProductFilter
 ): Product[] {
   switch (filter) {
+    case 'shirts':
+      return products.filter((product) => product.line === 'tee');
+    case 'jackets':
+      return products.filter((product) => product.line === 'jacket');
     case 'totes':
-      return products.filter(
-        (product) =>
-          product.line === 'canvas' ||
-          product.line === 'microsuede' ||
-          product.line === 'pixel'
-      );
+      return [];
     case 'pants':
       return products.filter((product) => product.line === 'pants');
-    case 'tee':
-      return products.filter((product) => product.line === 'tee');
-    case 'jacket':
-      return products.filter((product) => product.line === 'jacket');
-    case 'pixel':
-      return products.filter((product) => product.line === 'pixel');
+    case 'shoes':
+      return [];
     case 'all':
     default:
-      return products;
+      return products.filter(
+        (product) => product.line === 'pants' || product.line === 'tee'
+      );
   }
 }
 

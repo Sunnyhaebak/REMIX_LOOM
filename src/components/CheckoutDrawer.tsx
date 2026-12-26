@@ -320,7 +320,7 @@ export function CheckoutDrawer({
         amount: order.amount,
         currency: order.currency,
         name: 'MEIN CRAFTR',
-        description: 'Prepaid tote order',
+        description: 'Prepaid order',
         order_id: order.id,
         prefill: {
           name: attempt.address.fullName,
@@ -416,14 +416,14 @@ export function CheckoutDrawer({
                     Your bag is currently empty
                   </p>
                   <p className="mt-2 text-[16px] text-[#57534E]">
-                    Explore our 14 oz organic cotton canvas totes and soft everyday microsuede totes.
+                    Explore the Wrap Trousers and see the upcoming clothing and accessory collections.
                   </p>
                   <button
                     type="button"
                     onClick={onClose}
                     className="mt-6 min-h-[48px] px-6 rounded-full liquid-glass-btn text-[#1D1D1F] text-[16px] font-semibold cursor-pointer"
                   >
-                    Browse Totes
+                    Browse Collection
                   </button>
                 </div>
               ) : (

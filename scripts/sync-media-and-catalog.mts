@@ -172,6 +172,18 @@ function buildManifest(products: Product[]): MediaManifestItem[] {
       },
       'product_lifestyle'
     );
+    product.galleryImages?.forEach((image, index) => {
+      pushLink(
+        basenameOf(image.src),
+        {
+          productId: product.id,
+          role: 'lifestyle',
+          altText: image.alt,
+          sortOrder: 3 + index,
+        },
+        'product_lifestyle'
+      );
+    });
   }
 
   for (const [filename, meta] of Object.entries(RAW_SOURCE_PRODUCT_MAP)) {
@@ -191,6 +203,12 @@ function buildManifest(products: Product[]): MediaManifestItem[] {
   altByFile.set('hero_tote_collection_1796417870954.jpg', 'MEIN CRAFTR tote collection hero image');
   kindByFile.set('anime_ledge_sitter_cutout.png', 'site_illustration');
   altByFile.set('anime_ledge_sitter_cutout.png', 'MEIN CRAFTR care companion illustration cutout');
+  kindByFile.set('distressed_denim_jacket_front.jpg', 'site_illustration');
+  altByFile.set('distressed_denim_jacket_front.jpg', 'Distressed denim jacket front preview');
+  kindByFile.set('distressed_denim_jacket_back.jpg', 'site_illustration');
+  altByFile.set('distressed_denim_jacket_back.jpg', 'Distressed denim jacket back preview');
+  kindByFile.set('distressed_denim_jacket_detail.jpg', 'site_illustration');
+  altByFile.set('distressed_denim_jacket_detail.jpg', 'Distressed denim jacket detail preview');
   kindByFile.set('anime_care_companion_1796419191913.jpg', 'raw_source');
   altByFile.set('anime_care_companion_1796419191913.jpg', 'Care companion raw source illustration');
   kindByFile.set('anime_ledge_sitter_1796419537928.jpg', 'raw_source');
@@ -314,7 +332,7 @@ async function main() {
                $9,$10,$11,$12,$13,$14,
                $15,$16,$17,$18,$19,$20,
                $21,$22,$23,$24,$25,
-               $26,true,$27
+               $26,$27,$28
              )
              on conflict (id) do update set
                slug = excluded.slug,
@@ -342,6 +360,7 @@ async function main() {
                pixel_prefix = excluded.pixel_prefix,
                normal_title = excluded.normal_title,
                is_apparel = excluded.is_apparel,
+               is_active = excluded.is_active,
                sort_order = excluded.sort_order`,
             [
               p.id,
@@ -370,6 +389,7 @@ async function main() {
               p.pixelPrefix ?? null,
               p.normalTitle ?? null,
               Boolean(p.isApparel),
+              p.line === 'pants' || p.line === 'tee',
               i,
             ]
           );

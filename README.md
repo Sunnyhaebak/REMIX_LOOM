@@ -39,7 +39,8 @@ saved addresses, and paid orders. Guest checkout remains available; a customer c
 after signing in with the same verified email address.
 
 1. Create a Supabase project.
-2. Apply `supabase/migrations/20261216000000_initial_store_schema.sql` using the Supabase CLI or its
+2. Apply `supabase/migrations/20261216000000_initial_store_schema.sql` and then
+   `supabase/migrations/20261226000000_catalog_and_media_storage.sql` using the Supabase CLI or its
    SQL Editor.
 3. In Supabase Auth URL Configuration, set the production Site URL to
    `https://remix-loom.vercel.app` and add it, plus `http://localhost:3000`, to the allowed redirect
@@ -55,11 +56,15 @@ after signing in with the same verified email address.
    - `DATABASE_URL` (server-only pooled Postgres connection)
    - `VITE_SUPABASE_URL`
    - `VITE_SUPABASE_ANON_KEY`
+   - `SUPABASE_SERVICE_ROLE_KEY` (local-only, for catalog and image sync)
 
    The `VITE_` values are public client configuration. `DATABASE_URL` is server-only; never prefix it
    with `VITE_` or expose it in browser code. Server-side order queries use the connection URL, while
    Supabase Auth continues to verify customer sessions with the public Supabase key.
-7. Redeploy after setting Vercel variables. Account sign-in requires the public Supabase client
+7. Run `npm run sync:media` locally to upload `src/assets/images/` to the public `store-media` bucket
+   and synchronize product and image records. Only Pants and Shirts product lines are activated;
+   other product categories remain hidden while their Coming Soon sections are displayed.
+8. Redeploy after setting Vercel variables. Account sign-in requires the public Supabase client
    variables; checkout fails closed until `DATABASE_URL` is configured, rather than taking payment
    without storing its order.
 

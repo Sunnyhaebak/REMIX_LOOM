@@ -39,19 +39,25 @@ export function ProductDetailView({
   const unitPrice = getUnitPrice(product, currency);
   const isPixel = Boolean(product.isPixelEdition);
 
-  const photos = [
-    {
-      src: product.cutoutImage,
-      alt: product.galleryAlts?.[0] ?? `${product.name} exterior front studio photograph`,
-    },
-    {
-      src: product.insideCutoutImage,
-      alt: product.galleryAlts?.[1] ?? `${product.name} interior pocket studio photograph`,
-    },
-  ];
+  const photos = product.galleryImages?.length
+    ? product.galleryImages
+    : [
+        {
+          src: product.cutoutImage,
+          alt: product.galleryAlts?.[0] ?? `${product.name} exterior front studio photograph`,
+        },
+        {
+          src: product.insideCutoutImage,
+          alt: product.galleryAlts?.[1] ?? `${product.name} interior pocket studio photograph`,
+        },
+      ];
 
   const stepSlide = (direction: 'prev' | 'next') => {
-    setSlideIndex((prev) => (direction === 'next' ? (prev + 1) % 2 : (prev + 1) % 2));
+    setSlideIndex((prev) =>
+      direction === 'next'
+        ? (prev + 1) % photos.length
+        : (prev + photos.length - 1) % photos.length
+    );
   };
 
   const handlePointerDown = (clientX: number) => {
@@ -105,7 +111,7 @@ export function ProductDetailView({
       </button>
 
       <div className="mt-5 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
-        {/* Left: Pure 2-Image Swipe Gallery — Zero Arrows, Zero Dots, Zero Bottom Bar */}
+        {/* Left: Swipeable product image gallery */}
         <div className="lg:col-span-7">
           <div
             role="region"

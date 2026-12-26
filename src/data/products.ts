@@ -1,5 +1,10 @@
 export type ProductLine = 'canvas' | 'microsuede' | 'pixel' | 'pants' | 'tee' | 'jacket';
 
+export interface ProductGalleryImage {
+  src: string;
+  alt: string;
+}
+
 export interface ProductDetailSpec {
   label: string;
   value: string;
@@ -43,6 +48,7 @@ export interface Product {
   cutoutImage: string;
   insideCutoutImage: string;
   galleryAlts?: [string, string];
+  galleryImages?: ProductGalleryImage[];
   badgeText?: string;
   isPixelEdition?: boolean;
   pixelPrefix?: string;
@@ -361,6 +367,20 @@ export const PRODUCTS: Product[] = [
     galleryAlts: [
       'The Wrap Trousers — Chocolate Brown front view',
       'The Wrap Trousers — Chocolate Brown side view',
+    ],
+    galleryImages: [
+      {
+        src: '/src/assets/images/wrap_trousers_chocolate_front_tie.jpg',
+        alt: 'The Wrap Trousers — Chocolate Brown front with side tie',
+      },
+      {
+        src: '/src/assets/images/wrap_trousers_chocolate_back.jpg',
+        alt: 'The Wrap Trousers — Chocolate Brown back view',
+      },
+      {
+        src: '/src/assets/images/wrap_trousers_chocolate_side_reference.jpg',
+        alt: 'The Wrap Trousers — Chocolate Brown side view',
+      },
     ],
     badgeText: 'Hand-Stitched',
     isApparel: true,

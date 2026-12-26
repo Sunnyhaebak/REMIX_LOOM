@@ -176,6 +176,7 @@ test('Wrap Trousers pricing, decimal formatting, and category filters work accur
   assert.equal(trousers.priceUsd, 59.99);
   assert.equal(trousers.priceEur, 55);
   assert.equal(trousers.isApparel, true);
+  assert.equal(trousers.galleryImages?.length, 3);
   assert.ok(
     trousers.fullDescription?.some((p) => p.includes('MEIN CRAFTR')) &&
       !trousers.fullDescription?.some((p) => /minecrafter/i.test(p))
@@ -200,12 +201,12 @@ test('Wrap Trousers pricing, decimal formatting, and category filters work accur
   assert.equal(singleInr.shippingCost, 0);
   assert.equal(formatMoney(singleInr.total, 'INR'), '₹3,200');
 
-  assert.equal(filterCatalogProducts(PRODUCTS, 'all').length, 8);
-  assert.equal(filterCatalogProducts(PRODUCTS, 'totes').length, 7);
+  assert.equal(filterCatalogProducts(PRODUCTS, 'all').length, 1);
+  assert.equal(filterCatalogProducts(PRODUCTS, 'totes').length, 0);
   assert.equal(filterCatalogProducts(PRODUCTS, 'pants').length, 1);
-  assert.equal(filterCatalogProducts(PRODUCTS, 'tee').length, 0);
-  assert.equal(filterCatalogProducts(PRODUCTS, 'jacket').length, 0);
-  assert.equal(filterCatalogProducts(PRODUCTS, 'pixel').length, 2);
+  assert.equal(filterCatalogProducts(PRODUCTS, 'shirts').length, 0);
+  assert.equal(filterCatalogProducts(PRODUCTS, 'jackets').length, 0);
+  assert.equal(filterCatalogProducts(PRODUCTS, 'shoes').length, 0);
 });
 
 test('saved addresses seed Home, Work, Other and upsert cleanly', () => {

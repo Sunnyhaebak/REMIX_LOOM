@@ -2,6 +2,7 @@ import type {
   Product,
   ProductDetailSpec,
   ProductDimensions,
+  ProductGalleryImage,
   ProductLine,
 } from '../data/products.js';
 import { PRODUCTS } from '../data/products.js';
@@ -133,6 +134,12 @@ function mapProductRow(row: ProductRow, fallbackById: Map<string, Product>): Pro
   const cutout = uploadedUrlForRole('cutout');
   const secondary = uploadedUrlForRole('secondary_cutout');
   const lifestyle = uploadedUrlForRole('lifestyle');
+  const galleryImages: ProductGalleryImage[] = images.flatMap((img) => {
+    if (img.role !== 'lifestyle') return [];
+    const asset = unwrapMediaAsset(img.media_assets);
+    if (!asset || !asset.is_active || !asset.uploaded_at || !asset.public_url) return [];
+    return [{ src: asset.public_url, alt: img.alt_text }];
+  });
 
   const cutoutImage = cutout?.url ?? fallback?.cutoutImage ?? '';
   const insideCutoutImage = secondary?.url ?? fallback?.insideCutoutImage ?? cutoutImage;
@@ -171,6 +178,7 @@ function mapProductRow(row: ProductRow, fallbackById: Map<string, Product>): Pro
     cutoutImage,
     insideCutoutImage,
     galleryAlts,
+    galleryImages: galleryImages.length > 0 ? galleryImages : fallback?.galleryImages,
     badgeText: row.badge_text ?? undefined,
     isPixelEdition: row.is_pixel_edition,
     pixelPrefix: row.pixel_prefix ?? undefined,

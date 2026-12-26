@@ -175,6 +175,28 @@ export function PixelJacketMark({ className = 'w-10 h-10' }: PixelIconProps) {
   );
 }
 
+export function PixelShoeMark({ className = 'w-10 h-10' }: PixelIconProps) {
+  return (
+    <svg
+      viewBox="0 0 18 18"
+      shapeRendering="crispEdges"
+      aria-hidden="true"
+      className={className}
+      fill="currentColor"
+    >
+      <rect x="3" y="4" width="2" height="5" />
+      <rect x="5" y="8" width="2" height="2" />
+      <rect x="7" y="9" width="2" height="2" />
+      <rect x="9" y="10" width="2" height="2" />
+      <rect x="11" y="11" width="3" height="1" />
+      <rect x="2" y="10" width="2" height="3" />
+      <rect x="4" y="12" width="10" height="2" />
+      <rect x="3" y="14" width="12" height="1" />
+      <rect x="12" y="9" width="2" height="2" opacity="0.65" />
+    </svg>
+  );
+}
+
 /** 18x18 pixel voxel craft-grid emblem for Pixel Edition */
 export function PixelEditionMark({ className = 'w-10 h-10' }: PixelIconProps) {
   return (

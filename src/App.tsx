@@ -3,14 +3,11 @@ import type { Session } from '@supabase/supabase-js';
 import { PRODUCTS, PolicyKey, Product } from './data/products';
 import {
   PixelBrandMark,
-  PixelCrateIcon,
-  PixelEditionMark,
-  PixelGlobeIcon,
   PixelInstagramIcon,
   PixelJacketMark,
   PixelPantsMark,
   PixelRulerIcon,
-  PixelShieldIcon,
+  PixelShoeMark,
   PixelTeeMark,
   PixelTwitterIcon,
 } from './components/PixelCraftIcons';
@@ -18,6 +15,7 @@ import { Navbar, ActivePage } from './components/Navbar';
 import { HomeShowcase } from './components/HomeShowcase';
 import { ProductCard } from './components/ProductCard';
 import { ProductDetailView } from './components/ProductDetailView';
+import { ComingSoonCollectionCard } from './components/ComingSoonCollectionCard';
 import { CheckoutDrawer } from './components/CheckoutDrawer';
 import { PolicyModal } from './components/PolicyModal';
 import { ShippingCareView } from './components/ShippingCareView';
@@ -50,11 +48,72 @@ const HOME_CATEGORY_RAIL: Array<{
   label: string;
   Icon: typeof PixelBrandMark;
 }> = [
+  { filter: 'pants', label: 'Pants', Icon: PixelPantsMark },
+  { filter: 'shirts', label: 'Shirts', Icon: PixelTeeMark },
+  { filter: 'jackets', label: 'Jackets', Icon: PixelJacketMark },
   { filter: 'totes', label: 'Totes', Icon: PixelBrandMark },
-  { filter: 'pants', label: 'All Pants', Icon: PixelPantsMark },
-  { filter: 'tee', label: 'Tee', Icon: PixelTeeMark },
-  { filter: 'jacket', label: 'Jackets', Icon: PixelJacketMark },
-  { filter: 'pixel', label: 'Pixel Edition', Icon: PixelEditionMark },
+  { filter: 'shoes', label: 'Shoes', Icon: PixelShoeMark },
+];
+
+const COMING_SOON_COLLECTIONS: Array<{
+  filter: Exclude<ProductFilter, 'all' | 'pants'>;
+  title: string;
+  description: string;
+  images?: Array<{ src: string; alt: string }>;
+  Icon: typeof PixelBrandMark;
+}> = [
+  {
+    filter: 'shirts',
+    title: 'Shirts',
+    description: 'The first shirt collection is being prepared.',
+    Icon: PixelTeeMark,
+  },
+  {
+    filter: 'jackets',
+    title: 'Jackets',
+    description: 'A one-of-a-kind distressed denim jacket is in the works.',
+    images: [
+      {
+        src: '/src/assets/images/distressed_denim_jacket_front.jpg',
+        alt: 'Distressed denim jacket front view',
+      },
+      {
+        src: '/src/assets/images/distressed_denim_jacket_back.jpg',
+        alt: 'Distressed denim jacket back view',
+      },
+      {
+        src: '/src/assets/images/distressed_denim_jacket_detail.jpg',
+        alt: 'Distressed denim jacket detail view',
+      },
+    ],
+    Icon: PixelJacketMark,
+  },
+  {
+    filter: 'totes',
+    title: 'Totes',
+    description: 'Our canvas and microsuede tote collections will return soon.',
+    images: [
+      {
+        src: '/src/assets/images/canvas_morning_tote_1796417871000.jpg',
+        alt: 'Quiet Morning canvas tote',
+      },
+      {
+        src: '/src/assets/images/canvas_market_tote_1796417871465.jpg',
+        alt: 'Sunday Market canvas tote',
+      },
+      {
+        src: '/src/assets/images/suede_sand_tote_1796417872138.jpg',
+        alt: 'Warm Sand microsuede tote',
+      },
+    ],
+    Icon: PixelBrandMark,
+  },
+  {
+    filter: 'shoes',
+    title: 'Shoes',
+    description: 'Footwear is planned for a future collection.',
+    Icon: PixelShoeMark,
+  },
 ];
 
 export default function App() {
@@ -63,9 +122,7 @@ export default function App() {
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [lineFilter, setLineFilter] = useState<ProductFilter>('all');
   const [currency, setCurrency] = useState<CurrencyCode>('USD');
-  const [cart, setCart] = useState<CartItem[]>([
-    { productId: 'quiet-morning-canvas', quantity: 1 },
-  ]);
+  const [cart, setCart] = useState<CartItem[]>([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [checkoutStep, setCheckoutStep] = useState<CheckoutStep>('bag');
   const [activePolicy, setActivePolicy] = useState<PolicyKey | null>(null);
@@ -200,39 +257,51 @@ export default function App() {
   const cartCount = getCartCount(cart);
 
   const filteredProducts = filterCatalogProducts(catalog, lineFilter);
+  const availableProducts = filterCatalogProducts(catalog, 'all');
   const pantsCount = filterCatalogProducts(catalog, 'pants').length;
-  const teeCount = filterCatalogProducts(catalog, 'tee').length;
-  const pixelCount = filterCatalogProducts(catalog, 'pixel').length;
-  const totesCount = filterCatalogProducts(catalog, 'totes').length;
-  const jacketsCount = filterCatalogProducts(catalog, 'jacket').length;
+  const shirtsCount = filterCatalogProducts(catalog, 'shirts').length;
 
   const shopMeta: Record<ProductFilter, { title: string; subtitle: string }> = {
     all: {
       title: 'Shop All',
-      subtitle: `${catalog.length} focused essentials across Totes, All Pants, Tee, and Pixel Edition.`,
-    },
-    totes: {
-      title: 'All Totes',
-      subtitle: `${totesCount} everyday totes across Heavyweight Canvas, Elevated Microsuede, and Pixel Edition.`,
+      subtitle: `${availableProducts.length} ${availableProducts.length === 1 ? 'style' : 'styles'} available now. Shirts, jackets, totes, and shoes are coming soon.`,
     },
     pants: {
-      title: 'All Pants',
-      subtitle: `${pantsCount} relaxed wide-leg silhouette crafted from breathable linen-cotton.`,
+      title: 'Pants',
+      subtitle: `${pantsCount} relaxed wide-leg ${pantsCount === 1 ? 'style' : 'styles'} crafted from breathable linen-cotton.`,
     },
-    tee: {
-      title: 'Tee',
-      subtitle: 'Essential heavyweight tees — first drop coming soon.',
+    shirts: {
+      title: 'Shirts',
+      subtitle: 'The first shirt collection is being prepared.',
     },
-    jacket: {
+    jackets: {
       title: 'Jackets',
-      subtitle: 'Statement outerwear — first drop coming soon.',
+      subtitle: 'A one-of-a-kind distressed denim jacket is being prepared.',
     },
-    pixel: {
-      title: 'Pixel Edition',
-      subtitle: `${pixelCount} signature Pixel Edition carry essentials.`,
+    totes: {
+      title: 'Totes',
+      subtitle: 'Canvas and microsuede totes are coming soon.',
+    },
+    shoes: {
+      title: 'Shoes',
+      subtitle: 'Footwear is planned for a future collection.',
     },
   };
   const currentShopMeta = shopMeta[lineFilter];
+  const upcomingCollections =
+    lineFilter === 'all'
+      ? COMING_SOON_COLLECTIONS
+      : filteredProducts.length === 0
+        ? COMING_SOON_COLLECTIONS.filter((collection) => collection.filter === lineFilter)
+        : [];
+  const categoryTabs: Array<{ id: ProductFilter; label: string }> = [
+    { id: 'all', label: `Available Now (${availableProducts.length})` },
+    { id: 'pants', label: `Pants (${pantsCount})` },
+    { id: 'shirts', label: `Shirts (${shirtsCount || 'Coming Soon'})` },
+    { id: 'jackets', label: 'Jackets (Coming Soon)' },
+    { id: 'totes', label: 'Totes (Coming Soon)' },
+    { id: 'shoes', label: 'Shoes (Coming Soon)' },
+  ];
 
   const handleNavigate = (page: ActivePage, sectionId?: string) => {
     setActivePage(page);
@@ -361,7 +430,7 @@ export default function App() {
       />
 
       <main className="flex-1 relative">
-        {/* Left-side pixel mark on sub-pages, or 5-icon clickable category rail on Home */}
+        {/* Left-side pixel mark on sub-pages, or clickable category rail on Home */}
         {activePage === 'home' ? (
           <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 sm:h-0 sm:overflow-visible relative z-30">
             <nav
@@ -447,12 +516,7 @@ export default function App() {
                   aria-label="Filter collection by category"
                   className="inline-flex flex-wrap items-center gap-1.5 p-1 liquid-glass rounded-2xl"
                 >
-                  {[
-                    { id: 'all' as const, label: `All (${catalog.length})` },
-                    { id: 'pants' as const, label: `All Pants (${pantsCount})` },
-                    { id: 'tee' as const, label: `Tee (${teeCount})` },
-                    { id: 'pixel' as const, label: `Pixel Edition (${pixelCount})` },
-                  ].map((tab) => {
+                  {categoryTabs.map((tab) => {
                     const active = lineFilter === tab.id;
                     return (
                       <button
@@ -493,62 +557,45 @@ export default function App() {
               </div>
             </div>
 
-            {(lineFilter === 'totes' || lineFilter === 'jacket') && (
-              <div className="mb-6 flex items-center gap-3">
-                <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full liquid-glass text-[14px] font-medium text-[#1D1D1F]">
-                  <span>
-                    Showing: {lineFilter === 'totes' ? `All Totes (${totesCount})` : `Jackets (${jacketsCount})`}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => handleFilterChange('all')}
-                    className="underline underline-offset-2 text-[#57534E] hover:text-[#1D1D1F] cursor-pointer"
-                  >
-                    View All
-                  </button>
-                </span>
-              </div>
-            )}
-
             {isShopLoading ? (
               <CatalogSkeletonScreen />
-            ) : filteredProducts.length === 0 ? (
-              <div className="liquid-glass-card rounded-3xl p-10 sm:p-14 text-center max-w-xl mx-auto my-6">
-                <div className="flex justify-center mb-4 text-[#1D1D1F]/80">
-                  {lineFilter === 'jacket' ? (
-                    <PixelJacketMark className="w-12 h-12" />
-                  ) : (
-                    <PixelTeeMark className="w-12 h-12" />
-                  )}
-                </div>
-                <h2 className="font-display text-2xl font-medium text-[#1D1D1F]">
-                  {lineFilter === 'jacket' ? 'Jackets Coming Soon' : 'Tee Collection Coming Soon'}
-                </h2>
-                <p className="mt-2 text-[15.5px] text-[#57534E] leading-relaxed">
-                  {lineFilter === 'jacket'
-                    ? 'Our first jacket drop is being finalized. Explore the full collection while we prepare the launch.'
-                    : 'Our first tee drop is on the way. Browse our available totes and wrap trousers in the meantime.'}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => handleFilterChange('all')}
-                  className="mt-6 min-h-[48px] px-6 rounded-full liquid-glass-btn text-[#1D1D1F] text-[15.5px] font-semibold cursor-pointer"
-                >
-                  View All ({catalog.length})
-                </button>
-              </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">
-                {filteredProducts.map((product) => (
-                  <ProductCard
-                    key={product.id}
-                    product={product}
-                    currency={currency}
-                    onSelectProduct={handleSelectProduct}
-                    onAddToBag={(p) => handleAddToBag(p, 1)}
-                  />
-                ))}
-              </div>
+              <>
+                {filteredProducts.length > 0 && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">
+                    {filteredProducts.map((product) => (
+                      <ProductCard
+                        key={product.id}
+                        product={product}
+                        currency={currency}
+                        onSelectProduct={handleSelectProduct}
+                        onAddToBag={(p) => handleAddToBag(p, 1)}
+                      />
+                    ))}
+                  </div>
+                )}
+
+                {upcomingCollections.length > 0 && (
+                  <section className={filteredProducts.length > 0 ? 'mt-14' : ''}>
+                    <h2 className="mb-6 font-display text-2xl sm:text-3xl font-medium text-[#1D1D1F]">
+                      {lineFilter === 'all'
+                        ? 'Coming Soon'
+                        : `${currentShopMeta.title} — Coming Soon`}
+                    </h2>
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">
+                      {upcomingCollections.map((collection) => (
+                        <ComingSoonCollectionCard
+                          key={collection.filter}
+                          title={collection.title}
+                          description={collection.description}
+                          images={collection.images}
+                          icon={collection.Icon}
+                        />
+                      ))}
+                    </div>
+                  </section>
+                )}
+              </>
             )}
           </section>
         )}
@@ -557,62 +604,62 @@ export default function App() {
           <>
             {/* Airy Swipeable Product Showcase (no price tags, no clutter) */}
             <HomeShowcase
-              products={catalog}
+              products={availableProducts}
               onSelectProduct={handleSelectProduct}
             />
 
-            {/* Honest Materials, Clear Sizing & Flat Packaging */}
+            {/* Available apparel and upcoming collections */}
             <section
               id="materials"
               className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16 border-t border-[#1D1D1F]/[0.06]"
             >
               <div className="max-w-xl mb-10">
                 <h2 className="font-display text-2xl sm:text-3xl font-medium text-[#1D1D1F] tracking-[-0.025em]">
-                  Honest Materials, Clear Sizing &amp; Flat Packaging
+                  The First Clothing Drop
                 </h2>
                 <p className="mt-2.5 text-[15px] sm:text-[16px] text-[#6E6E73] leading-relaxed">
-                  Unbranded silhouettes crafted for daily work, groceries, and weekend travel.
+                  Shop the wrap trousers now. Shirts, jackets, totes, and shoes are being prepared.
                 </p>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
                 <div className="liquid-glass-card rounded-3xl p-6">
+                  <PixelPantsMark className="w-7 h-7 text-[#1D1D1F] mb-4" />
+                  <h3 className="font-display text-[17px] font-medium text-[#1D1D1F]">
+                    The Wrap Trousers
+                  </h3>
+                  <p className="mt-2 text-[14.5px] text-[#6E6E73] leading-relaxed">
+                    Relaxed wide-leg linen-cotton with an adjustable wrap waist.
+                  </p>
+                </div>
+
+                <div className="liquid-glass-card rounded-3xl p-6">
                   <PixelRulerIcon className="w-5 h-5 text-[#1D1D1F] mb-4" />
                   <h3 className="font-display text-[17px] font-medium text-[#1D1D1F]">
-                    14–16 oz Structured Canvas
+                    Adjustable Fit
                   </h3>
                   <p className="mt-2 text-[14.5px] text-[#6E6E73] leading-relaxed">
-                    Holds laptops and groceries upright without sagging. 36–38 cm wide with a hanging zip pocket.
+                    The trousers are designed for a flexible 30–36 waist.
                   </p>
                 </div>
 
                 <div className="liquid-glass-card rounded-3xl p-6">
-                  <PixelShieldIcon className="w-5 h-5 text-[#1D1D1F] mb-4" />
+                  <PixelJacketMark className="w-7 h-7 text-[#1D1D1F] mb-4" />
                   <h3 className="font-display text-[17px] font-medium text-[#1D1D1F]">
-                    Water-Resistant Microsuede
+                    Jackets Coming Soon
                   </h3>
                   <p className="mt-2 text-[14.5px] text-[#6E6E73] leading-relaxed">
-                    Velvety Warm Sand and Stone Grey finish that repels light rain and wipes clean effortlessly.
+                    Preview the denim jacket collection in Shop All.
                   </p>
                 </div>
 
                 <div className="liquid-glass-card rounded-3xl p-6">
-                  <PixelCrateIcon className="w-5 h-5 text-[#1D1D1F] mb-4" />
+                  <PixelBrandMark className="w-7 h-7 text-[#1D1D1F] mb-4" />
                   <h3 className="font-display text-[17px] font-medium text-[#1D1D1F]">
-                    Flat Recyclable Mailers
+                    Totes &amp; Shoes Coming Soon
                   </h3>
                   <p className="mt-2 text-[14.5px] text-[#6E6E73] leading-relaxed">
-                    Ships flat in plastic-free recyclable boxes with an archival care card inside every parcel.
-                  </p>
-                </div>
-
-                <div className="liquid-glass-card rounded-3xl p-6">
-                  <PixelGlobeIcon className="w-5 h-5 text-[#1D1D1F] mb-4" />
-                  <h3 className="font-display text-[17px] font-medium text-[#1D1D1F]">
-                    Prepaid Global Checkout
-                  </h3>
-                  <p className="mt-2 text-[14.5px] text-[#6E6E73] leading-relaxed">
-                    Pay securely with the payment methods and currencies available to your location through Razorpay Checkout.
+                    More everyday accessories and footwear are on the way.
                   </p>
                 </div>
               </div>

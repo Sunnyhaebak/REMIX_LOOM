@@ -294,14 +294,14 @@ export function ShippingCareView({
                   No orders found for {customer.email}
                 </p>
                 <p className="mt-2 text-[16px] text-[#57534E]">
-                  Place a prepaid order in your bag or browse our totes to see live tracking here.
+                  Place a prepaid order or browse the available clothing collection to see live tracking here.
                 </p>
                 <button
                   type="button"
                   onClick={onShopAll}
                   className="mt-5 min-h-[48px] px-6 rounded-full liquid-glass-btn text-[16px] font-semibold text-[#1D1D1F] cursor-pointer"
                 >
-                  Browse Totes
+                  Browse Collection
                 </button>
               </div>
             ) : (
@@ -381,17 +381,17 @@ export function ShippingCareView({
             Flat Recyclable Packaging
           </h2>
           <p className="mt-2 text-[16px] text-[#57534E] leading-relaxed">
-            Every tote ships flat inside a plastic-free recyclable mailer box so handles never crease in transit.
+            Orders are packed in plastic-free recyclable mailers and dispatched with tracking.
           </p>
         </div>
 
         <div className="liquid-glass-card rounded-3xl p-6">
           <PixelSparkleIcon className="w-6 h-6 text-[#1D1D1F] mb-4" />
           <h2 className="text-[18px] font-semibold text-[#1D1D1F]">
-            Canvas &amp; Microsuede Care
+            Garment Care
           </h2>
           <p className="mt-2 text-[16px] text-[#57534E] leading-relaxed">
-            Spot clean 14–16 oz canvas with cool water and mild soap; gently brush water-resistant microsuede with a soft dry cloth.
+            Follow the care instructions on each product. The Wrap Trousers can be hand washed or gently cold washed and line dried in shade.
           </p>
         </div>
       </div>

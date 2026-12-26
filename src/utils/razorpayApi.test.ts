@@ -55,7 +55,7 @@ test('Razorpay order creation refuses checkout when database persistence is unav
 
   try {
     const result = await createRazorpayOrder({
-      cart: [{ productId: 'quiet-morning-canvas', quantity: 1 }],
+      cart: [{ productId: 'wrap-trousers-chocolate', quantity: 1 }],
       currency: 'INR',
       address: {
         fullName: 'Test Customer',
