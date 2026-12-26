@@ -319,9 +319,13 @@ export interface CustomerSession {
   name: string;
 }
 
+export type CustomerAuthMode = 'signin' | 'signup';
+
 export interface CustomerLoginErrors {
   email?: string;
   name?: string;
+  password?: string;
+  confirmPassword?: string;
 }
 
 export function validateCustomerLogin(input: {
@@ -335,6 +339,33 @@ export function validateCustomerLogin(input: {
   }
   if (!input.name.trim() || input.name.trim().length < 2) {
     errors.name = 'Please enter your full name.';
+  }
+  return errors;
+}
+
+export function validateCustomerPasswordAuth(input: {
+  mode: CustomerAuthMode;
+  email: string;
+  name?: string;
+  password: string;
+  confirmPassword?: string;
+}): CustomerLoginErrors {
+  const errors: CustomerLoginErrors = {};
+  const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (!emailPattern.test(input.email.trim())) {
+    errors.email = 'Please enter a valid email address.';
+  }
+  if (input.password.length < 6) {
+    errors.password = 'Password must be at least 6 characters.';
+  }
+  if (input.mode === 'signup') {
+    const trimmedName = (input.name ?? '').trim();
+    if (trimmedName.length > 0 && trimmedName.length < 2) {
+      errors.name = 'Please enter at least 2 characters for your name.';
+    }
+    if (!input.confirmPassword || input.confirmPassword !== input.password) {
+      errors.confirmPassword = 'Passwords do not match.';
+    }
   }
   return errors;
 }

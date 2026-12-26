@@ -1,5 +1,5 @@
 import { useEffect, useState, FormEvent } from 'react';
-import { LogOut, ArrowRight, RefreshCw } from 'lucide-react';
+import { LogOut, ArrowRight, RefreshCw, Eye, EyeOff } from 'lucide-react';
 import {
   PixelBagIcon,
   PixelCrateIcon,
@@ -8,12 +8,13 @@ import {
 } from './PixelCraftIcons';
 import { PolicyKey } from '../data/products';
 import {
+  CustomerAuthMode,
   CustomerLoginErrors,
   CustomerSession,
   OrderConfirmation,
   formatMoney,
   hasValidationErrors,
-  validateCustomerLogin,
+  validateCustomerPasswordAuth,
 } from '../utils/storeLogic';
 import { DashboardSkeletonScreen, InlineSkeletonLoader } from './SkeletonLoader';
 
@@ -24,8 +25,12 @@ interface ShippingCareViewProps {
   isSupabaseConfigured: boolean;
   isLoadingAccountData: boolean;
   accountError: string;
-  onRequestSignIn: (email: string, name: string) => Promise<void>;
-  onVerifySignInCode: (email: string, token: string) => Promise<void>;
+  onSignIn: (email: string, password: string) => Promise<void>;
+  onSignUp: (
+    email: string,
+    password: string,
+    name: string
+  ) => Promise<{ needsEmailConfirmation: boolean }>;
   onLogout: () => Promise<void>;
   onOpenPolicy: (policy: PolicyKey) => void;
   onOpenBag: () => void;
@@ -39,21 +44,24 @@ export function ShippingCareView({
   isSupabaseConfigured,
   isLoadingAccountData,
   accountError,
-  onRequestSignIn,
-  onVerifySignInCode,
+  onSignIn,
+  onSignUp,
   onLogout,
   onOpenPolicy,
   onOpenBag,
   onShopAll,
 }: ShippingCareViewProps) {
+  const [authMode, setAuthMode] = useState<CustomerAuthMode>('signin');
   const [nameInput, setNameInput] = useState('');
   const [emailInput, setEmailInput] = useState('');
-  const [otpInput, setOtpInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [errors, setErrors] = useState<CustomerLoginErrors>({});
   const [authError, setAuthError] = useState('');
-  const [otpSent, setOtpSent] = useState(false);
-  const [isSendingOtp, setIsSendingOtp] = useState(false);
-  const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
+  const [statusMessage, setStatusMessage] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [isRefreshingInline, setIsRefreshingInline] = useState(false);
 
   useEffect(() => {
@@ -66,41 +74,56 @@ export function ShippingCareView({
     return () => window.clearTimeout(timer);
   }, [isRefreshingInline]);
 
+  const switchAuthMode = (nextMode: CustomerAuthMode) => {
+    setAuthMode(nextMode);
+    setErrors({});
+    setAuthError('');
+    setStatusMessage('');
+    setConfirmPasswordInput('');
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    const validation = validateCustomerLogin({
+    const validation = validateCustomerPasswordAuth({
+      mode: authMode,
       name: nameInput,
       email: emailInput,
+      password: passwordInput,
+      confirmPassword: confirmPasswordInput,
     });
     setErrors(validation);
     setAuthError('');
+    setStatusMessage('');
     if (hasValidationErrors(validation) || !isSupabaseConfigured) return;
 
-    setIsSendingOtp(true);
+    setIsSubmitting(true);
     try {
-      await onRequestSignIn(emailInput.trim(), nameInput.trim());
-      setOtpSent(true);
+      const normalizedEmail = emailInput.trim();
+      if (authMode === 'signin') {
+        await onSignIn(normalizedEmail, passwordInput);
+        setPasswordInput('');
+        setConfirmPasswordInput('');
+      } else {
+        const result = await onSignUp(normalizedEmail, passwordInput, nameInput.trim());
+        setPasswordInput('');
+        setConfirmPasswordInput('');
+        if (result.needsEmailConfirmation) {
+          setStatusMessage(
+            'Account created. Check your email to confirm your address before signing in — or turn off "Confirm email" in Supabase Auth settings for instant sign-in.'
+          );
+          setAuthMode('signin');
+        }
+      }
     } catch (error) {
-      setAuthError(error instanceof Error ? error.message : 'Could not send the sign-in email.');
+      setAuthError(
+        error instanceof Error
+          ? error.message
+          : authMode === 'signin'
+            ? 'Could not sign in with that email and password.'
+            : 'Could not create your account.'
+      );
     } finally {
-      setIsSendingOtp(false);
-    }
-  };
-
-  const handleVerifyOtp = async () => {
-    setAuthError('');
-    if (!otpInput.trim()) {
-      setAuthError('Enter the verification code from your email.');
-      return;
-    }
-
-    setIsVerifyingOtp(true);
-    try {
-      await onVerifySignInCode(emailInput.trim(), otpInput.trim());
-    } catch (error) {
-      setAuthError(error instanceof Error ? error.message : 'Could not verify the sign-in code.');
-    } finally {
-      setIsVerifyingOtp(false);
+      setIsSubmitting(false);
     }
   };
 
@@ -121,7 +144,9 @@ export function ShippingCareView({
                 Sign In &amp; My Orders
               </h1>
               <p className="text-[17px] text-[#57534E] leading-relaxed">
-                Sign in with your checkout email to view your order history, track shipments, check saved bag details, and manage delivery addresses.
+                {authMode === 'signin'
+                  ? 'Sign in with your email and password to view your order history, track shipments, and manage delivery addresses.'
+                  : 'Create an account with your email and password to save your order history and delivery addresses.'}
               </p>
             </div>
 
@@ -130,47 +155,57 @@ export function ShippingCareView({
               noValidate
               className="lg:col-span-7 liquid-glass-card rounded-2xl p-5 sm:p-6 space-y-4"
             >
+              <div
+                role="tablist"
+                aria-label="Account access mode"
+                className="inline-flex rounded-full bg-white/40 border border-white/65 p-1 gap-1"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={authMode === 'signin'}
+                  onClick={() => switchAuthMode('signin')}
+                  className={`min-h-[40px] px-4 rounded-full text-[14px] font-semibold transition-all cursor-pointer ${
+                    authMode === 'signin'
+                      ? 'bg-[#1D1D1F] text-white shadow-sm'
+                      : 'text-[#1D1D1F] hover:bg-white/50'
+                  }`}
+                >
+                  Sign In
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={authMode === 'signup'}
+                  onClick={() => switchAuthMode('signup')}
+                  className={`min-h-[40px] px-4 rounded-full text-[14px] font-semibold transition-all cursor-pointer ${
+                    authMode === 'signup'
+                      ? 'bg-[#1D1D1F] text-white shadow-sm'
+                      : 'text-[#1D1D1F] hover:bg-white/50'
+                  }`}
+                >
+                  Create Account
+                </button>
+              </div>
+
               {!isSupabaseConfigured && (
                 <p role="alert" className="text-[14px] font-medium text-[#B42318]">
                   Customer sign-in is not configured yet. Please contact the store owner.
                 </p>
               )}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label
-                    htmlFor="customer-name"
-                    className="block text-[15px] font-semibold text-[#1D1D1F] mb-1.5"
-                  >
-                    Full Name
-                  </label>
-                  <input
-                    id="customer-name"
-                    type="text"
-                    value={nameInput}
-                    onChange={(e) => {
-                      setNameInput(e.target.value);
-                      if (errors.name) setErrors({ ...errors, name: undefined });
-                    }}
-                    placeholder="e.g. Meera Nair"
-                    className="w-full min-h-[48px] px-4 rounded-xl border border-white/65 bg-white/15 backdrop-blur-md text-[16px] text-[#1D1D1F] focus:outline-2 focus:outline-[#1D1D1F]"
-                  />
-                  {errors.name && (
-                    <p className="mt-1.5 text-[14px] text-[#B42318] font-medium">
-                      {errors.name}
-                    </p>
-                  )}
-                </div>
 
-                <div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className={authMode === 'signin' ? 'sm:col-span-2' : ''}>
                   <label
                     htmlFor="customer-email"
                     className="block text-[15px] font-semibold text-[#1D1D1F] mb-1.5"
                   >
-                    Order Email
+                    Email Address
                   </label>
                   <input
                     id="customer-email"
                     type="email"
+                    autoComplete="email"
                     value={emailInput}
                     onChange={(e) => {
                       setEmailInput(e.target.value);
@@ -185,30 +220,129 @@ export function ShippingCareView({
                     </p>
                   )}
                 </div>
-              </div>
 
-              {otpSent && (
-                <div>
+                {authMode === 'signup' && (
+                  <div>
+                    <label
+                      htmlFor="customer-name"
+                      className="block text-[15px] font-semibold text-[#1D1D1F] mb-1.5"
+                    >
+                      Full Name <span className="font-normal text-[#57534E]">(optional)</span>
+                    </label>
+                    <input
+                      id="customer-name"
+                      type="text"
+                      autoComplete="name"
+                      value={nameInput}
+                      onChange={(e) => {
+                        setNameInput(e.target.value);
+                        if (errors.name) setErrors({ ...errors, name: undefined });
+                      }}
+                      placeholder="e.g. Meera Nair"
+                      className="w-full min-h-[48px] px-4 rounded-xl border border-white/65 bg-white/15 backdrop-blur-md text-[16px] text-[#1D1D1F] focus:outline-2 focus:outline-[#1D1D1F]"
+                    />
+                    {errors.name && (
+                      <p className="mt-1.5 text-[14px] text-[#B42318] font-medium">
+                        {errors.name}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <div className={authMode === 'signin' ? 'sm:col-span-2' : ''}>
                   <label
-                    htmlFor="customer-otp"
+                    htmlFor="customer-password"
                     className="block text-[15px] font-semibold text-[#1D1D1F] mb-1.5"
                   >
-                    Email Verification Code
+                    Password
                   </label>
-                  <input
-                    id="customer-otp"
-                    type="text"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    value={otpInput}
-                    onChange={(e) => setOtpInput(e.target.value)}
-                    placeholder="Enter the code from your email"
-                    className="w-full min-h-[48px] px-4 rounded-xl border border-white/65 bg-white/15 backdrop-blur-md text-[16px] text-[#1D1D1F] focus:outline-2 focus:outline-[#1D1D1F]"
-                  />
-                  <p className="mt-1.5 text-[13px] text-[#57534E]">
-                    You can also use the secure sign-in link in the email.
-                  </p>
+                  <div className="relative">
+                    <input
+                      id="customer-password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'}
+                      value={passwordInput}
+                      onChange={(e) => {
+                        setPasswordInput(e.target.value);
+                        if (errors.password) setErrors({ ...errors, password: undefined });
+                      }}
+                      placeholder={authMode === 'signin' ? 'Enter your password' : 'At least 6 characters'}
+                      className="w-full min-h-[48px] pl-4 pr-12 rounded-xl border border-white/65 bg-white/15 backdrop-blur-md text-[16px] text-[#1D1D1F] focus:outline-2 focus:outline-[#1D1D1F]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((current) => !current)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-2 rounded-lg text-[#57534E] hover:text-[#1D1D1F] cursor-pointer"
+                    >
+                      {showPassword ? (
+                        <EyeOff className="w-4 h-4" aria-hidden="true" />
+                      ) : (
+                        <Eye className="w-4 h-4" aria-hidden="true" />
+                      )}
+                    </button>
+                  </div>
+                  {errors.password && (
+                    <p className="mt-1.5 text-[14px] text-[#B42318] font-medium">
+                      {errors.password}
+                    </p>
+                  )}
                 </div>
+
+                {authMode === 'signup' && (
+                  <div>
+                    <label
+                      htmlFor="customer-confirm-password"
+                      className="block text-[15px] font-semibold text-[#1D1D1F] mb-1.5"
+                    >
+                      Confirm Password
+                    </label>
+                    <div className="relative">
+                      <input
+                        id="customer-confirm-password"
+                        type={showConfirmPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        value={confirmPasswordInput}
+                        onChange={(e) => {
+                          setConfirmPasswordInput(e.target.value);
+                          if (errors.confirmPassword) {
+                            setErrors({ ...errors, confirmPassword: undefined });
+                          }
+                        }}
+                        placeholder="Re-enter your password"
+                        className="w-full min-h-[48px] pl-4 pr-12 rounded-xl border border-white/65 bg-white/15 backdrop-blur-md text-[16px] text-[#1D1D1F] focus:outline-2 focus:outline-[#1D1D1F]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowConfirmPassword((current) => !current)}
+                        aria-label={
+                          showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'
+                        }
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-2 rounded-lg text-[#57534E] hover:text-[#1D1D1F] cursor-pointer"
+                      >
+                        {showConfirmPassword ? (
+                          <EyeOff className="w-4 h-4" aria-hidden="true" />
+                        ) : (
+                          <Eye className="w-4 h-4" aria-hidden="true" />
+                        )}
+                      </button>
+                    </div>
+                    {errors.confirmPassword && (
+                      <p className="mt-1.5 text-[14px] text-[#B42318] font-medium">
+                        {errors.confirmPassword}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {statusMessage && (
+                <p
+                  role="status"
+                  className="rounded-xl border border-[#1D1D1F]/15 bg-white/70 px-4 py-3 text-[14px] font-medium text-[#1D1D1F]"
+                >
+                  {statusMessage}
+                </p>
               )}
 
               {(authError || accountError) && (
@@ -220,26 +354,33 @@ export function ShippingCareView({
               <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                 <button
                   type="submit"
-                  disabled={!isSupabaseConfigured || isSendingOtp || isVerifyingOtp}
+                  disabled={!isSupabaseConfigured || isSubmitting}
                   className="min-h-[48px] px-6 rounded-full liquid-glass-btn text-[16px] font-semibold text-[#1D1D1F] inline-flex items-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  <span>{isSendingOtp ? 'Sending Email…' : otpSent ? 'Resend Sign-In Email' : 'Send Sign-In Email'}</span>
+                  <span>
+                    {isSubmitting
+                      ? authMode === 'signin'
+                        ? 'Signing In…'
+                        : 'Creating Account…'
+                      : authMode === 'signin'
+                        ? 'Sign In'
+                        : 'Create Account'}
+                  </span>
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </button>
-                {otpSent && (
-                  <button
-                    type="button"
-                    onClick={() => void handleVerifyOtp()}
-                    disabled={!isSupabaseConfigured || isSendingOtp || isVerifyingOtp}
-                    className="min-h-[48px] px-6 rounded-full liquid-glass-btn text-[16px] font-semibold text-[#1D1D1F] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    {isVerifyingOtp ? 'Verifying…' : 'Verify Code'}
-                  </button>
-                )}
-                <span className="text-[13px] text-[#57534E]">
-                  Guest orders appear after you verify the checkout email. Sign in with the same address used at checkout.
-                </span>
+                <button
+                  type="button"
+                  onClick={() => switchAuthMode(authMode === 'signin' ? 'signup' : 'signin')}
+                  className="text-[14px] font-semibold text-[#1D1D1F] underline underline-offset-4 hover:opacity-75 cursor-pointer"
+                >
+                  {authMode === 'signin'
+                    ? 'New here? Create an account'
+                    : 'Already have an account? Sign in'}
+                </button>
               </div>
+              <p className="text-[13px] text-[#57534E]">
+                Use the same email address you checked out with to see your past orders.
+              </p>
             </form>
           </div>
         ) : isLoadingAccountData ? (

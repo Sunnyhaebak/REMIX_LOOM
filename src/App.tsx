@@ -460,26 +460,33 @@ export default function App() {
     }
   };
 
-  const handleRequestSignIn = async (email: string, name: string) => {
+  const handleSignInWithPassword = async (email: string, password: string) => {
     if (!supabase) {
       throw new Error('Customer sign-in is not configured. Please contact the store owner.');
     }
-    const { error } = await supabase.auth.signInWithOtp({
+    const { error } = await supabase.auth.signInWithPassword({
       email,
-      options: {
-        emailRedirectTo: window.location.origin,
-        data: { full_name: name },
-      },
+      password,
     });
     if (error) throw new Error(error.message);
   };
 
-  const handleVerifySignInCode = async (email: string, token: string) => {
+  const handleSignUpWithPassword = async (
+    email: string,
+    password: string,
+    name: string
+  ): Promise<{ needsEmailConfirmation: boolean }> => {
     if (!supabase) {
       throw new Error('Customer sign-in is not configured. Please contact the store owner.');
     }
-    const { error } = await supabase.auth.verifyOtp({ email, token, type: 'email' });
+    const trimmedName = name.trim();
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: trimmedName ? { data: { full_name: trimmedName } } : undefined,
+    });
     if (error) throw new Error(error.message);
+    return { needsEmailConfirmation: !data.session };
   };
 
   const handleSignOut = async () => {
@@ -586,8 +593,8 @@ export default function App() {
             isSupabaseConfigured={isSupabaseConfigured}
             isLoadingAccountData={isLoadingAccountData}
             accountError={accountError}
-            onRequestSignIn={handleRequestSignIn}
-            onVerifySignInCode={handleVerifySignInCode}
+            onSignIn={handleSignInWithPassword}
+            onSignUp={handleSignUpWithPassword}
             onLogout={handleSignOut}
             onOpenPolicy={setActivePolicy}
             onOpenBag={handleOpenBag}

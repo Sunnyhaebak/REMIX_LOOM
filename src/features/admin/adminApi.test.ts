@@ -72,3 +72,21 @@ test('admin access-link rejects malformed addresses before database access', asy
   assert.equal(result.status, 400);
   assert.equal(result.body.error, 'Enter a valid admin email address.');
 });
+
+test('product details cannot be edited or deleted without an authorized session', async () => {
+  const editResult = await handleAdminApiRequest(
+    'PUT',
+    '/api/admin/products/product-id',
+    undefined,
+    { name: 'Updated name' }
+  );
+  assert.equal(editResult.status, 401);
+
+  const deleteResult = await handleAdminApiRequest(
+    'DELETE',
+    '/api/admin/products/product-id',
+    undefined,
+    undefined
+  );
+  assert.equal(deleteResult.status, 401);
+});

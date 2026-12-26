@@ -7,6 +7,7 @@ import {
   ImagePlus,
   LockKeyhole,
   LogOut,
+  Pencil,
   Plus,
   RotateCw,
   ShieldCheck,
@@ -26,12 +27,16 @@ interface AdminProduct {
   name: string;
   line: string;
   short_spec: string;
+  description?: string;
+  material_spec?: string;
+  color_name?: string;
   price_usd: string | number;
   price_inr: string | number;
   price_eur: string | number;
   is_active: boolean;
   is_apparel: boolean;
   size_options: ProductSizeOption[];
+  image_urls?: string[];
   created_at: string;
 }
 
@@ -89,6 +94,53 @@ async function adminRequest<T>(
   return payload;
 }
 
+const MAX_IMAGE_DIMENSION = 1400;
+const WEBP_QUALITY = 0.84;
+
+function loadHtmlImage(file: File): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(img);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error(`Could not decode ${file.name}.`));
+    };
+    img.src = objectUrl;
+  });
+}
+
+async function compressImageToWebP(file: File): Promise<File> {
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) return file;
+  try {
+    const img = await loadHtmlImage(file);
+    const maxSide = Math.max(img.naturalWidth, img.naturalHeight);
+    if (!maxSide) return file;
+    const scale = maxSide > MAX_IMAGE_DIMENSION ? MAX_IMAGE_DIMENSION / maxSide : 1;
+    const width = Math.max(1, Math.round(img.naturalWidth * scale));
+    const height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d');
+    if (!context) return file;
+    context.drawImage(img, 0, 0, width, height);
+    const blob = await new Promise<Blob | null>((resolve) => {
+      canvas.toBlob(resolve, 'image/webp', WEBP_QUALITY);
+    });
+    if (!blob || blob.type !== 'image/webp' || blob.size >= file.size) {
+      return file;
+    }
+    const baseName = file.name.replace(/\.[^.]+$/, '') || 'product-image';
+    return new File([blob], `${baseName}.webp`, { type: 'image/webp' });
+  } catch {
+    return file;
+  }
+}
+
 function readImage(file: File, index: number, productName: string): Promise<AdminProductImage> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -108,6 +160,12 @@ function readImage(file: File, index: number, productName: string): Promise<Admi
     };
     reader.readAsDataURL(file);
   });
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
 function hasAdminSetupHash(): boolean {
@@ -143,6 +201,19 @@ export function AdminView({
   const [newSizeLabels, setNewSizeLabels] = useState<Record<string, string>>({});
   const [savingSizeId, setSavingSizeId] = useState<string | null>(null);
   const [savingProductStatusId, setSavingProductStatusId] = useState<string | null>(null);
+  const [editingProductId, setEditingProductId] = useState<string | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editLine, setEditLine] = useState<'pants' | 'tee' | 'jacket'>('jacket');
+  const [editMaterial, setEditMaterial] = useState('');
+  const [editColorName, setEditColorName] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editPriceUsd, setEditPriceUsd] = useState('');
+  const [editPriceInr, setEditPriceInr] = useState('');
+  const [editPriceEur, setEditPriceEur] = useState('');
+  const [editImages, setEditImages] = useState<File[]>([]);
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
+  const [confirmDeleteProductId, setConfirmDeleteProductId] = useState<string | null>(null);
+  const [deletingProductId, setDeletingProductId] = useState<string | null>(null);
   const [orders, setOrders] = useState<AdminPurchase[]>([]);
   const [refreshingOrders, setRefreshingOrders] = useState(false);
   const [retryingOrderId, setRetryingOrderId] = useState<string | null>(null);
@@ -423,6 +494,104 @@ export function AdminView({
     }
   };
 
+  const handleStartEditProduct = (product: AdminProduct) => {
+    setAdminError('');
+    setAdminMessage('');
+    setConfirmDeleteProductId(null);
+    setEditingProductId(product.id);
+    setEditName(product.name);
+    setEditLine(
+      product.line === 'pants' || product.line === 'tee' || product.line === 'jacket'
+        ? product.line
+        : 'jacket'
+    );
+    setEditMaterial(product.material_spec ?? '');
+    setEditColorName(product.color_name ?? '');
+    setEditDescription(product.description ?? '');
+    setEditPriceUsd(String(product.price_usd));
+    setEditPriceInr(String(product.price_inr));
+    setEditPriceEur(String(product.price_eur));
+    setEditImages([]);
+  };
+
+  const handleCancelEditProduct = () => {
+    setEditingProductId(null);
+    setEditImages([]);
+  };
+
+  const handleSaveEditProduct = async (event: FormEvent, product: AdminProduct) => {
+    event.preventDefault();
+    if (!session) return;
+    setAdminError('');
+    setAdminMessage('');
+    if (editImages.length > 5) {
+      setAdminError('Upload up to 5 replacement images.');
+      return;
+    }
+
+    setIsSavingEdit(true);
+    try {
+      let imagePayload: AdminProductImage[] | undefined;
+      if (editImages.length > 0) {
+        const compressed = await Promise.all(editImages.map((file) => compressImageToWebP(file)));
+        if (compressed.some((file) => file.size > 1_500_000)) {
+          throw new Error('Each compressed image must be 1.5 MB or smaller.');
+        }
+        if (compressed.reduce((total, file) => total + file.size, 0) > 3_000_000) {
+          throw new Error('The combined image size must be 3 MB or smaller.');
+        }
+        imagePayload = await Promise.all(
+          compressed.map((file, index) => readImage(file, index, editName.trim() || product.name))
+        );
+      }
+
+      await adminRequest(session, `/api/admin/products/${encodeURIComponent(product.id)}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          name: editName.trim(),
+          line: product.is_apparel ? editLine : product.line,
+          material: editMaterial.trim(),
+          colorName: editColorName.trim(),
+          description: editDescription.trim(),
+          priceUsd: Number(editPriceUsd),
+          priceInr: Number(editPriceInr),
+          priceEur: Number(editPriceEur),
+          ...(imagePayload ? { images: imagePayload } : {}),
+        }),
+      });
+      await reloadAdminData(session);
+      await onCatalogChanged();
+      setEditingProductId(null);
+      setEditImages([]);
+      setAdminMessage(`${editName.trim() || product.name} was updated.`);
+    } catch (error) {
+      setAdminError(error instanceof Error ? error.message : 'Could not update this product.');
+    } finally {
+      setIsSavingEdit(false);
+    }
+  };
+
+  const handleDeleteProduct = async (product: AdminProduct) => {
+    if (!session) return;
+    setAdminError('');
+    setAdminMessage('');
+    setDeletingProductId(product.id);
+    try {
+      await adminRequest(session, `/api/admin/products/${encodeURIComponent(product.id)}`, {
+        method: 'DELETE',
+      });
+      await reloadAdminData(session);
+      await onCatalogChanged();
+      setConfirmDeleteProductId(null);
+      if (editingProductId === product.id) setEditingProductId(null);
+      setAdminMessage(`${product.name} was deleted from the catalog.`);
+    } catch (error) {
+      setAdminError(error instanceof Error ? error.message : 'Could not delete this product.');
+    } finally {
+      setDeletingProductId(null);
+    }
+  };
+
   const handleAddSizeOption = (product: AdminProduct) => {
     const label = newSizeLabels[product.id]?.trim();
     if (!label) return;
@@ -465,14 +634,6 @@ export function AdminView({
       setAdminError('Add at least one product image.');
       return;
     }
-    if (images.some((file) => file.size > 1_500_000)) {
-      setAdminError('Each image must be 1.5 MB or smaller.');
-      return;
-    }
-    if (images.reduce((total, file) => total + file.size, 0) > 3_000_000) {
-      setAdminError('The combined image size must be 3 MB or smaller.');
-      return;
-    }
 
     const sizeOptions = sizesInput
       .split(/[\n,]/)
@@ -486,7 +647,16 @@ export function AdminView({
 
     setIsSavingProduct(true);
     try {
-      const imageData = await Promise.all(images.map((file, index) => readImage(file, index, productName)));
+      const compressedImages = await Promise.all(images.map((file) => compressImageToWebP(file)));
+      if (compressedImages.some((file) => file.size > 1_500_000)) {
+        throw new Error('Each compressed image must be 1.5 MB or smaller.');
+      }
+      if (compressedImages.reduce((total, file) => total + file.size, 0) > 3_000_000) {
+        throw new Error('The combined image size must be 3 MB or smaller.');
+      }
+      const imageData = await Promise.all(
+        compressedImages.map((file, index) => readImage(file, index, productName))
+      );
       const created = await adminRequest<{ id: string }>(session, '/api/admin/products', {
         method: 'POST',
         body: JSON.stringify({
@@ -679,6 +849,85 @@ export function AdminView({
           {adminError && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-[#B42318]">{adminError}</p>}
           {adminMessage && <p role="status" className="rounded-xl bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900">{adminMessage}</p>}
 
+          {(() => {
+            const todayKey = new Date().toDateString();
+            const todaysOrders = orders.filter(
+              (order) => new Date(order.paid_at).toDateString() === todayKey
+            ).length;
+            const unshippedCount = orders.filter((order) => {
+              const tracking = order.order_data?.trackingCode?.trim() ?? '';
+              return !tracking || tracking.toLowerCase() === 'pending';
+            }).length;
+            const revenueByCurrency = orders.reduce<Record<'INR' | 'USD' | 'EUR', number>>(
+              (acc, order) => {
+                acc[order.currency] = (acc[order.currency] ?? 0) + order.amount_minor / 100;
+                return acc;
+              },
+              { INR: 0, USD: 0, EUR: 0 }
+            );
+            const revenueEntries = (['INR', 'USD', 'EUR'] as const).filter(
+              (code) => revenueByCurrency[code] > 0
+            );
+            const liveProductsCount = products.filter((product) => product.is_active).length;
+
+            return (
+              <section
+                aria-label="Sales overview"
+                className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4"
+              >
+                <div className="liquid-glass-card rounded-2xl p-4 sm:p-5">
+                  <p className="text-xs font-semibold uppercase tracking-[0.08em] text-[#6E6E73]">
+                    Today&apos;s orders
+                  </p>
+                  <p className="mt-2 font-display text-2xl sm:text-3xl font-semibold tabular-nums text-[#1D1D1F]">
+                    {todaysOrders}
+                  </p>
+                  <p className="mt-1 text-xs text-[#6E6E73]">{orders.length} paid total</p>
+                </div>
+                <div className="liquid-glass-card rounded-2xl p-4 sm:p-5">
+                  <p className="text-xs font-semibold uppercase tracking-[0.08em] text-[#6E6E73]">
+                    Pending dispatch
+                  </p>
+                  <p className="mt-2 font-display text-2xl sm:text-3xl font-semibold tabular-nums text-[#1D1D1F]">
+                    {unshippedCount}
+                  </p>
+                  <p className="mt-1 text-xs text-[#6E6E73]">Tracking pending</p>
+                </div>
+                <div className="liquid-glass-card rounded-2xl p-4 sm:p-5">
+                  <p className="text-xs font-semibold uppercase tracking-[0.08em] text-[#6E6E73]">
+                    Revenue
+                  </p>
+                  {revenueEntries.length === 0 ? (
+                    <p className="mt-2 font-display text-2xl sm:text-3xl font-semibold text-[#1D1D1F]">
+                      —
+                    </p>
+                  ) : (
+                    <div className="mt-2 space-y-0.5">
+                      {revenueEntries.map((code) => (
+                        <p
+                          key={code}
+                          className="font-display text-base sm:text-lg font-semibold tabular-nums text-[#1D1D1F]"
+                        >
+                          {formatMoney(revenueByCurrency[code], code)}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+                  <p className="mt-1 text-xs text-[#6E6E73]">From recent paid orders</p>
+                </div>
+                <div className="liquid-glass-card rounded-2xl p-4 sm:p-5">
+                  <p className="text-xs font-semibold uppercase tracking-[0.08em] text-[#6E6E73]">
+                    Live products
+                  </p>
+                  <p className="mt-2 font-display text-2xl sm:text-3xl font-semibold tabular-nums text-[#1D1D1F]">
+                    {liveProductsCount} / {products.length}
+                  </p>
+                  <p className="mt-1 text-xs text-[#6E6E73]">Visible in storefront</p>
+                </div>
+              </section>
+            );
+          })()}
+
           <section className="liquid-glass-card rounded-3xl p-5 sm:p-8">
             <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
               <div>
@@ -846,8 +1095,8 @@ export function AdminView({
                 </span>
                 <span className="mt-1 block text-xs text-[#6E6E73]">
                   {images.length
-                    ? `${images.length} image${images.length === 1 ? '' : 's'} selected`
-                    : 'JPEG, PNG or WebP · 1.5 MB max per image · 3 MB total'}
+                    ? `${images.length} image${images.length === 1 ? '' : 's'} selected (${formatFileSize(images.reduce((sum, file) => sum + file.size, 0))} before WebP compression)`
+                    : 'Auto-compressed to WebP (max 1400 px) · JPEG, PNG or WebP · 1.5 MB max per image'}
                 </span>
               </label>
             </div>
@@ -883,36 +1132,223 @@ export function AdminView({
           )}
 
           <section className="liquid-glass-card rounded-3xl p-5 sm:p-8">
-            <div className="mb-5 flex items-end justify-between gap-3">
+              <div className="mb-5 flex items-end justify-between gap-3">
               <div>
                 <h2 className="font-display text-2xl font-medium">Store catalog</h2>
-                <p className="mt-1 text-sm text-[#6E6E73]">Edit custom apparel sizes and mark each option available or sold out.</p>
+                <p className="mt-1 text-sm text-[#6E6E73]">Edit product details, prices, photos, availability, custom sizes, or delete listings.</p>
               </div>
               <span className="text-sm tabular-nums text-[#6E6E73]">{products.length} items</span>
             </div>
-            <div className="space-y-2">
+            <div className="space-y-3">
               {products.map((product) => (
                 <article key={product.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white/35 px-4 py-3">
-                  <div>
-                    <h3 className="font-medium">{product.name}</h3>
-                    <p className="text-xs text-[#6E6E73]">{product.line} · {product.short_spec}</p>
+                  <div className="flex items-center gap-3 min-w-0">
+                    {product.image_urls?.[0] && (
+                      <img
+                        src={product.image_urls[0]}
+                        alt={product.name}
+                        className="h-12 w-12 shrink-0 rounded-xl object-contain bg-white/60 p-1"
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <h3 className="font-medium truncate">{product.name}</h3>
+                      <p className="text-xs text-[#6E6E73]">{product.line} · {product.short_spec}</p>
+                    </div>
                   </div>
                   <div className="text-right text-xs tabular-nums text-[#57534E]">
                     <p>${Number(product.price_usd).toFixed(2)} · ₹{Number(product.price_inr).toLocaleString('en-IN')} · €{Number(product.price_eur).toFixed(2)}</p>
                     <p>{product.is_active ? 'Live' : 'Hidden'}</p>
-                    <button
-                      type="button"
-                      onClick={() => void handleUpdateProductStatus(product)}
-                      disabled={savingProductStatusId === product.id}
-                      className="mt-1 min-h-9 rounded-full border border-[#1D1D1F]/20 px-3 font-semibold disabled:opacity-50"
-                    >
-                      {savingProductStatusId === product.id
-                        ? 'Saving…'
-                        : product.is_active
-                          ? 'Hide product'
-                          : 'Make available'}
-                    </button>
+                    <div className="mt-1.5 flex flex-wrap justify-end gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          editingProductId === product.id
+                            ? handleCancelEditProduct()
+                            : handleStartEditProduct(product)
+                        }
+                        className="min-h-9 inline-flex items-center gap-1 rounded-full border border-[#1D1D1F]/20 px-3 font-semibold hover:bg-white/60"
+                      >
+                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                        {editingProductId === product.id ? 'Close' : 'Edit'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleUpdateProductStatus(product)}
+                        disabled={savingProductStatusId === product.id}
+                        className="min-h-9 rounded-full border border-[#1D1D1F]/20 px-3 font-semibold disabled:opacity-50"
+                      >
+                        {savingProductStatusId === product.id
+                          ? 'Saving…'
+                          : product.is_active
+                            ? 'Hide'
+                            : 'Show'}
+                      </button>
+                      {confirmDeleteProductId === product.id ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteProduct(product)}
+                            disabled={deletingProductId === product.id}
+                            className="min-h-9 rounded-full bg-[#B42318] px-3 font-semibold text-white disabled:opacity-50"
+                          >
+                            {deletingProductId === product.id ? 'Deleting…' : 'Confirm delete'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteProductId(null)}
+                            className="min-h-9 rounded-full border border-[#1D1D1F]/20 px-3 font-semibold"
+                          >
+                            Cancel
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteProductId(product.id)}
+                          aria-label={`Delete ${product.name}`}
+                          className="min-h-9 inline-flex items-center gap-1 rounded-full border border-[#B42318]/30 px-3 font-semibold text-[#B42318] hover:bg-red-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          Delete
+                        </button>
+                      )}
+                    </div>
                   </div>
+                  {editingProductId === product.id && (
+                    <form
+                      onSubmit={(event) => void handleSaveEditProduct(event, product)}
+                      className="w-full space-y-4 border-t border-[#1D1D1F]/10 pt-4 mt-1"
+                    >
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <label className="text-xs font-medium">
+                          Product name
+                          <input
+                            required
+                            maxLength={120}
+                            value={editName}
+                            onChange={(event) => setEditName(event.target.value)}
+                            className="mt-1 min-h-10 w-full rounded-xl border border-white/70 bg-white/65 px-3 text-sm"
+                          />
+                        </label>
+                        {product.is_apparel && (
+                          <label className="text-xs font-medium">
+                            Category
+                            <select
+                              value={editLine}
+                              onChange={(event) =>
+                                setEditLine(event.target.value as 'pants' | 'tee' | 'jacket')
+                              }
+                              className="mt-1 min-h-10 w-full rounded-xl border border-white/70 bg-white/65 px-3 text-sm"
+                            >
+                              <option value="pants">Pants</option>
+                              <option value="tee">Shirts</option>
+                              <option value="jacket">Jackets</option>
+                            </select>
+                          </label>
+                        )}
+                        <label className="text-xs font-medium">
+                          Material
+                          <input
+                            required
+                            maxLength={120}
+                            value={editMaterial}
+                            onChange={(event) => setEditMaterial(event.target.value)}
+                            className="mt-1 min-h-10 w-full rounded-xl border border-white/70 bg-white/65 px-3 text-sm"
+                          />
+                        </label>
+                        <label className="text-xs font-medium">
+                          Colour
+                          <input
+                            required
+                            maxLength={80}
+                            value={editColorName}
+                            onChange={(event) => setEditColorName(event.target.value)}
+                            className="mt-1 min-h-10 w-full rounded-xl border border-white/70 bg-white/65 px-3 text-sm"
+                          />
+                        </label>
+                        <label className="text-xs font-medium sm:col-span-2">
+                          Description
+                          <textarea
+                            required
+                            maxLength={2000}
+                            rows={3}
+                            value={editDescription}
+                            onChange={(event) => setEditDescription(event.target.value)}
+                            className="mt-1 w-full rounded-xl border border-white/70 bg-white/65 px-3 py-2 text-sm"
+                          />
+                        </label>
+                        <div className="grid grid-cols-3 gap-2 sm:col-span-2">
+                          <label className="text-xs font-medium">
+                            Price (USD)
+                            <input
+                              required
+                              min="0.01"
+                              step="0.01"
+                              type="number"
+                              value={editPriceUsd}
+                              onChange={(event) => setEditPriceUsd(event.target.value)}
+                              className="mt-1 min-h-10 w-full rounded-xl border border-white/70 bg-white/65 px-3 text-sm"
+                            />
+                          </label>
+                          <label className="text-xs font-medium">
+                            Price (INR)
+                            <input
+                              required
+                              min="0.01"
+                              step="0.01"
+                              type="number"
+                              value={editPriceInr}
+                              onChange={(event) => setEditPriceInr(event.target.value)}
+                              className="mt-1 min-h-10 w-full rounded-xl border border-white/70 bg-white/65 px-3 text-sm"
+                            />
+                          </label>
+                          <label className="text-xs font-medium">
+                            Price (EUR)
+                            <input
+                              required
+                              min="0.01"
+                              step="0.01"
+                              type="number"
+                              value={editPriceEur}
+                              onChange={(event) => setEditPriceEur(event.target.value)}
+                              className="mt-1 min-h-10 w-full rounded-xl border border-white/70 bg-white/65 px-3 text-sm"
+                            />
+                          </label>
+                        </div>
+                        <label className="text-xs font-medium sm:col-span-2">
+                          Replace photos (optional, up to 5; auto-compressed to WebP)
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            multiple
+                            onChange={(event) => setEditImages(Array.from(event.target.files ?? []))}
+                            className="mt-1 block w-full rounded-xl border border-dashed border-[#A8A29A] bg-white/45 px-3 py-2 text-xs"
+                          />
+                          {editImages.length > 0 && (
+                            <span className="mt-1 block text-xs text-[#6E6E73]">
+                              {editImages.length} replacement photo{editImages.length === 1 ? '' : 's'} selected (will replace current gallery)
+                            </span>
+                          )}
+                        </label>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="submit"
+                          disabled={isSavingEdit}
+                          className="min-h-10 rounded-full liquid-glass-btn px-5 text-sm font-semibold disabled:opacity-50"
+                        >
+                          {isSavingEdit ? 'Saving…' : 'Save changes'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleCancelEditProduct}
+                          className="min-h-10 rounded-full border border-[#1D1D1F]/20 px-4 text-sm font-semibold"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  )}
                   {product.is_apparel && (
                     <div className="w-full space-y-3 border-t border-[#1D1D1F]/10 pt-3">
                       <div className="space-y-2">

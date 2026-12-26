@@ -50,6 +50,45 @@ export function ProductDetailView({
   );
   const canPurchase = !product.isApparel || Boolean(availableSize);
 
+  useEffect(() => {
+    const script = document.createElement('script');
+    script.type = 'application/ld+json';
+    script.dataset.productJsonLd = product.id;
+    const rawImage = product.galleryImages?.[0]?.src ?? product.cutoutImage;
+    const imageUrl = /^https?:\/\//i.test(rawImage)
+      ? rawImage
+      : new URL(rawImage, window.location.origin).toString();
+    const isInStock = !product.isApparel || Boolean(product.sizeOptions?.some((option) => option.isAvailable));
+    const jsonLd = {
+      '@context': 'https://schema.org',
+      '@type': 'Product',
+      name: product.name,
+      description: product.description,
+      image: [imageUrl],
+      brand: {
+        '@type': 'Brand',
+        name: 'MEIN CRAFTR',
+      },
+      sku: product.id,
+      color: product.colorName,
+      material: product.materialSpec,
+      offers: {
+        '@type': 'Offer',
+        priceCurrency: currency,
+        price: Number(unitPrice.toFixed(2)),
+        availability: isInStock
+          ? 'https://schema.org/InStock'
+          : 'https://schema.org/OutOfStock',
+        url: window.location.origin + window.location.pathname,
+      },
+    };
+    script.textContent = JSON.stringify(jsonLd);
+    document.head.append(script);
+    return () => {
+      script.remove();
+    };
+  }, [product, currency, unitPrice]);
+
   const photos = product.galleryImages?.length
     ? product.galleryImages
     : [

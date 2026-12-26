@@ -232,13 +232,13 @@ export async function createRazorpayOrder(
 
     try {
       const { data, error } = await supabaseAuth.auth.getUser(bearerToken);
-      if (error || !data.user?.email || !data.user.email_confirmed_at) {
-        return { status: 401, body: { error: 'Verify your email and sign in again before checkout.' } };
+      if (error || !data.user?.email) {
+        return { status: 401, body: { error: 'Sign in again before completing checkout.' } };
       }
       if (data.user.email.trim().toLowerCase() !== address.email.trim().toLowerCase()) {
         return {
           status: 400,
-          body: { error: 'Use your verified sign-in email as the checkout email.' },
+          body: { error: 'Use your sign-in email as the checkout email.' },
         };
       }
       customerUserId = data.user.id;
@@ -568,6 +568,131 @@ export async function verifyRazorpayPayment(body: unknown): Promise<ApiResult> {
       amount: verifiedPayment.amount,
       currency: verifiedPayment.currency,
       orderData: updatedOrder.order_data,
+      adminNotificationStatus: notification.status,
+    },
+  };
+}
+
+function getWebhookSecret(): string | null {
+  const secret = process.env.RAZORPAY_WEBHOOK_SECRET?.trim();
+  return secret ? secret : null;
+}
+
+export async function handleRazorpayWebhook(
+  rawBody: Buffer | string,
+  signature: string | undefined
+): Promise<ApiResult> {
+  const webhookSecret = getWebhookSecret();
+  if (!webhookSecret) {
+    return {
+      status: 503,
+      body: { error: 'RAZORPAY_WEBHOOK_SECRET is not configured on the server.' },
+    };
+  }
+
+  const normalizedSignature = signature?.trim();
+  if (!normalizedSignature || !/^[a-f\d]{64}$/i.test(normalizedSignature)) {
+    return { status: 400, body: { error: 'Invalid webhook signature.' } };
+  }
+
+  const payloadBuffer = Buffer.isBuffer(rawBody) ? rawBody : Buffer.from(rawBody, 'utf8');
+  const expectedSignature = createHmac('sha256', webhookSecret)
+    .update(payloadBuffer)
+    .digest('hex');
+  const expectedBuffer = Buffer.from(expectedSignature, 'hex');
+  const actualBuffer = Buffer.from(normalizedSignature, 'hex');
+  if (
+    expectedBuffer.length !== actualBuffer.length ||
+    !timingSafeEqual(expectedBuffer, actualBuffer)
+  ) {
+    return { status: 400, body: { error: 'Webhook signature verification failed.' } };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(payloadBuffer.toString('utf8'));
+  } catch {
+    return { status: 400, body: { error: 'Webhook body must be valid JSON.' } };
+  }
+
+  if (!isRecord(parsed) || typeof parsed.event !== 'string') {
+    return { status: 400, body: { error: 'Invalid webhook payload.' } };
+  }
+
+  if (parsed.event !== 'payment.captured' && parsed.event !== 'order.paid') {
+    return { status: 200, body: { received: true, ignored: true } };
+  }
+
+  const paymentEntity =
+    isRecord(parsed.payload) &&
+    isRecord(parsed.payload.payment) &&
+    isRecord(parsed.payload.payment.entity)
+      ? parsed.payload.payment.entity
+      : null;
+
+  if (
+    !paymentEntity ||
+    typeof paymentEntity.id !== 'string' ||
+    typeof paymentEntity.order_id !== 'string' ||
+    typeof paymentEntity.amount !== 'number' ||
+    !Number.isSafeInteger(paymentEntity.amount) ||
+    typeof paymentEntity.currency !== 'string'
+  ) {
+    return { status: 400, body: { error: 'Webhook payment entity is incomplete.' } };
+  }
+
+  const database = getStoreDatabasePool();
+  if (!database) {
+    return {
+      status: 503,
+      body: { error: 'DATABASE_URL is not configured. Webhook could not be processed.' },
+    };
+  }
+
+  const existingResult = await database.query<StoredOrder>(
+    `select id, amount_minor, currency, order_data, payment_status, razorpay_payment_id
+     from public.store_orders
+     where razorpay_order_id = $1
+     limit 1`,
+    [paymentEntity.order_id]
+  );
+  const savedOrder = existingResult.rows[0];
+  if (!savedOrder) {
+    return { status: 200, body: { received: true, matched: false } };
+  }
+
+  if (
+    savedOrder.amount_minor !== paymentEntity.amount ||
+    savedOrder.currency !== paymentEntity.currency
+  ) {
+    console.error('Razorpay webhook amount/currency mismatch for order:', savedOrder.id);
+    return { status: 400, body: { error: 'Webhook payment does not match the stored order.' } };
+  }
+
+  if (savedOrder.payment_status === 'paid') {
+    if (savedOrder.razorpay_payment_id === paymentEntity.id) {
+      await notifyAdminsOfPaidOrder(savedOrder.id);
+      return { status: 200, body: { received: true, duplicate: true } };
+    }
+    return { status: 409, body: { error: 'Order is already paid with a different payment ID.' } };
+  }
+
+  await database.query(
+    `update public.store_orders
+     set payment_status = 'paid',
+         razorpay_payment_id = $1,
+         paid_at = now()
+     where id = $2
+       and payment_status = 'pending'`,
+    [paymentEntity.id, savedOrder.id]
+  );
+
+  const notification = await notifyAdminsOfPaidOrder(savedOrder.id);
+  return {
+    status: 200,
+    body: {
+      received: true,
+      orderId: savedOrder.id,
       adminNotificationStatus: notification.status,
     },
   };

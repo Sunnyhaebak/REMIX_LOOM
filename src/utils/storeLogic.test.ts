@@ -12,6 +12,7 @@ import {
   hasValidationErrors,
   buildOrderConfirmation,
   validateCustomerLogin,
+  validateCustomerPasswordAuth,
   getNextShowcaseIndex,
   filterCustomerOrders,
   filterCatalogProducts,
@@ -193,6 +194,40 @@ test('customer login validation and order lookup work accurately', () => {
 
   const unmatched = filterCustomerOrders(SEED_ORDERS, 'other@example.com');
   assert.equal(unmatched.length, 0);
+});
+
+test('customer password auth validates email, password length, and confirmation', () => {
+  const badSignIn = validateCustomerPasswordAuth({
+    mode: 'signin',
+    email: 'invalid',
+    password: '123',
+  });
+  assert.ok(badSignIn.email);
+  assert.ok(badSignIn.password);
+  assert.equal(badSignIn.confirmPassword, undefined);
+
+  const validSignIn = validateCustomerPasswordAuth({
+    mode: 'signin',
+    email: 'meera@example.com',
+    password: 'secret-password',
+  });
+  assert.equal(Object.keys(validSignIn).length, 0);
+
+  const badSignUp = validateCustomerPasswordAuth({
+    mode: 'signup',
+    email: 'meera@example.com',
+    password: 'secret-password',
+    confirmPassword: 'different-password',
+  });
+  assert.ok(badSignUp.confirmPassword);
+
+  const validSignUp = validateCustomerPasswordAuth({
+    mode: 'signup',
+    email: 'meera@example.com',
+    password: 'secret-password',
+    confirmPassword: 'secret-password',
+  });
+  assert.equal(Object.keys(validSignUp).length, 0);
 });
 
 test('showcase swipe index wraps cleanly left and right', () => {

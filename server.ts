@@ -4,6 +4,7 @@ import express, { type Request, type Response } from 'express';
 import dotenv from 'dotenv';
 import {
   createRazorpayOrder,
+  handleRazorpayWebhook,
   verifyRazorpayPayment,
 } from './src/utils/razorpayApi.js';
 import { handleAdminApiRequest } from './src/features/admin/adminApi.js';
@@ -16,6 +17,19 @@ const distPath = path.resolve(process.cwd(), 'dist');
 const isProduction =
   process.env.NODE_ENV === 'production' || process.argv.includes('--production');
 
+app.post(
+  '/api/razorpay/webhook',
+  express.raw({ type: 'application/json', limit: '256kb' }),
+  async (req: Request, res: Response) => {
+    const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.from('');
+    const signature = req.headers['x-razorpay-signature'];
+    const result = await handleRazorpayWebhook(
+      rawBody,
+      Array.isArray(signature) ? signature[0] : signature
+    );
+    res.status(result.status).json(result.body);
+  }
+);
 app.use('/api/admin', express.json({ limit: '5mb' }));
 app.use(express.json({ limit: '16kb' }));
 

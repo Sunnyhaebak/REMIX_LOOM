@@ -1,7 +1,9 @@
+import { createHmac } from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createRazorpayOrder,
+  handleRazorpayWebhook,
   verifyRazorpayPayment,
 } from './razorpayApi';
 
@@ -111,5 +113,30 @@ test('Razorpay order creation refuses checkout when database persistence is unav
     else process.env.DATABASE_URL = previousDatabaseUrl;
 
     globalThis.fetch = previousFetch;
+  }
+});
+
+test('Razorpay webhook fails closed without secret, rejects bad signatures, and ignores non-payment events', async () => {
+  const previousSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
+  delete process.env.RAZORPAY_WEBHOOK_SECRET;
+  const payload = JSON.stringify({ event: 'payment.authorized', payload: {} });
+
+  try {
+    const missingSecret = await handleRazorpayWebhook(payload, '0'.repeat(64));
+    assert.equal(missingSecret.status, 503);
+
+    process.env.RAZORPAY_WEBHOOK_SECRET = 'webhook-test-secret';
+    const badSignature = await handleRazorpayWebhook(payload, 'f'.repeat(64));
+    assert.equal(badSignature.status, 400);
+
+    const validSignature = createHmac('sha256', 'webhook-test-secret')
+      .update(payload)
+      .digest('hex');
+    const ignored = await handleRazorpayWebhook(payload, validSignature);
+    assert.equal(ignored.status, 200);
+    assert.equal(ignored.body.ignored, true);
+  } finally {
+    if (previousSecret === undefined) delete process.env.RAZORPAY_WEBHOOK_SECRET;
+    else process.env.RAZORPAY_WEBHOOK_SECRET = previousSecret;
   }
 });
