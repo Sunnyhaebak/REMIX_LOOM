@@ -44,6 +44,10 @@ const CACHE_TTL_MS = 60_000;
 const FALLBACK_CATALOG = filterCatalogProducts(PRODUCTS, 'all');
 let cachedCatalog: { expiresAt: number; items: Product[] } | null = null;
 
+export function invalidateServerCatalogCache(): void {
+  cachedCatalog = null;
+}
+
 export async function getServerCatalog(): Promise<Product[]> {
   const now = Date.now();
   if (cachedCatalog && cachedCatalog.expiresAt > now) {

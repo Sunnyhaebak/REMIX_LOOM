@@ -1,0 +1,441 @@
+import { randomUUID } from 'node:crypto';
+import { createClient } from '@supabase/supabase-js';
+import { getStoreDatabasePool } from './storeDatabase.js';
+import { getSupabaseAuthClient } from './supabaseAuthServer.js';
+import { invalidateServerCatalogCache } from './serverCatalog.js';
+
+const PRIMARY_ADMIN_EMAIL = 'sunnyhaebak@gmail.com';
+const MEDIA_BUCKET = 'store-media';
+const MAX_IMAGE_BYTES = 1_500_000;
+const MAX_TOTAL_IMAGE_BYTES = 3_000_000;
+const MAX_IMAGES = 5;
+const ALLOWED_LINES = new Set(['pants', 'tee', 'jacket']);
+
+export interface AdminApiResult {
+  status: number;
+  body: Record<string, unknown>;
+}
+
+interface AdminImageInput {
+  fileName: string;
+  mimeType: string;
+  dataBase64: string;
+  altText: string;
+}
+
+interface ProductInput {
+  name: string;
+  line: string;
+  description: string;
+  size: string;
+  material: string;
+  colorName: string;
+  priceUsd: number;
+  priceInr: number;
+  priceEur: number;
+  images: AdminImageInput[];
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function error(status: number, message: string): AdminApiResult {
+  return { status, body: { error: message } };
+}
+
+function cleanText(value: unknown, maxLength: number): string | null {
+  if (typeof value !== 'string') return null;
+  const text = value.trim();
+  return text.length > 0 && text.length <= maxLength ? text : null;
+}
+
+function parsePrice(value: unknown): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > 1_000_000) {
+    return null;
+  }
+  return Math.round(value * 100) / 100;
+}
+
+function parseProductInput(value: unknown): ProductInput | null {
+  if (!isRecord(value) || !Array.isArray(value.images)) return null;
+
+  const name = cleanText(value.name, 120);
+  const line = cleanText(value.line, 16);
+  const description = cleanText(value.description, 2000);
+  const size = cleanText(value.size, 80);
+  const material = cleanText(value.material, 120);
+  const colorName = cleanText(value.colorName, 80);
+  const priceUsd = parsePrice(value.priceUsd);
+  const priceInr = parsePrice(value.priceInr);
+  const priceEur = parsePrice(value.priceEur);
+
+  if (
+    !name ||
+    !line ||
+    !ALLOWED_LINES.has(line) ||
+    !description ||
+    !size ||
+    !material ||
+    !colorName ||
+    priceUsd === null ||
+    priceInr === null ||
+    priceEur === null ||
+    value.images.length === 0 ||
+    value.images.length > MAX_IMAGES
+  ) {
+    return null;
+  }
+
+  const images: AdminImageInput[] = [];
+  let totalImageBytes = 0;
+  for (const image of value.images) {
+    if (!isRecord(image)) return null;
+    const fileName = cleanText(image.fileName, 180);
+    const mimeType = cleanText(image.mimeType, 40);
+    const dataBase64 = cleanText(image.dataBase64, 2_100_000);
+    const altText = cleanText(image.altText, 240);
+    if (
+      !fileName ||
+      !mimeType ||
+      !['image/jpeg', 'image/png', 'image/webp'].includes(mimeType) ||
+      !dataBase64 ||
+      !/^[A-Za-z0-9+/]*={0,2}$/.test(dataBase64) ||
+      !altText
+    ) {
+      return null;
+    }
+    const bytes = Buffer.from(dataBase64, 'base64');
+    if (bytes.length === 0 || bytes.length > MAX_IMAGE_BYTES) return null;
+    totalImageBytes += bytes.length;
+    if (totalImageBytes > MAX_TOTAL_IMAGE_BYTES) return null;
+    images.push({ fileName, mimeType, dataBase64, altText });
+  }
+
+  return {
+    name,
+    line,
+    description,
+    size,
+    material,
+    colorName,
+    priceUsd,
+    priceInr,
+    priceEur,
+    images,
+  };
+}
+
+function getStorageClient() {
+  const supabaseUrl = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!supabaseUrl || !serviceKey) return null;
+  return createClient(supabaseUrl, serviceKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+}
+
+async function authorize(
+  authorization: string | undefined
+): Promise<
+  | { ok: true; email: string; isOwner: boolean }
+  | { ok: false; response: AdminApiResult }
+> {
+  const match = authorization?.match(/^Bearer\s+(.+)$/i);
+  if (!match) {
+    return { ok: false, response: error(401, 'Sign in to access the admin workspace.') };
+  }
+
+  const authClient = getSupabaseAuthClient();
+  if (!authClient) {
+    return { ok: false, response: error(503, 'Supabase authentication is not configured.') };
+  }
+
+  const { data, error: authError } = await authClient.auth.getUser(match[1]);
+  const email = data.user?.email?.trim().toLowerCase();
+  if (authError || !data.user || !email || !data.user.email_confirmed_at) {
+    return { ok: false, response: error(401, 'Your sign-in is invalid or your email is not verified.') };
+  }
+
+  const isOwner = email === PRIMARY_ADMIN_EMAIL;
+  if (!isOwner) {
+    const database = getStoreDatabasePool();
+    if (!database) {
+      return { ok: false, response: error(503, 'The admin database is not configured.') };
+    }
+    const { rowCount } = await database.query(
+      'select 1 from public.catalog_admins where email = $1',
+      [email]
+    );
+    if (!rowCount) {
+      return { ok: false, response: error(403, 'This account is not authorized to manage the catalog.') };
+    }
+  }
+
+  return { ok: true, email, isOwner };
+}
+
+function slugify(value: string): string {
+  return value
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 80);
+}
+
+async function createProduct(body: unknown, adminEmail: string): Promise<AdminApiResult> {
+  const input = parseProductInput(body);
+  if (!input) {
+    return error(400, 'Enter valid product details, prices, and 1–5 supported product images.');
+  }
+
+  const database = getStoreDatabasePool();
+  if (!database) {
+    return error(503, 'The product database is not configured.');
+  }
+  const storage = getStorageClient();
+  if (!storage) {
+    return error(503, 'Product image storage is not configured on the server.');
+  }
+
+  const id = randomUUID();
+  const slug = `${slugify(input.name) || 'product'}-${id.slice(0, 8)}`;
+  const lineLabel = input.line === 'tee' ? 'Shirts' : input.line === 'jacket' ? 'Jackets' : 'Pants';
+  const dimensions = {
+    widthCm: 0,
+    heightCm: 0,
+    depthCm: 0,
+    strapDropCm: 0,
+    widthIn: 0,
+    heightIn: 0,
+    depthIn: 0,
+    strapDropIn: 0,
+    laptopFit: `Size ${input.size}`,
+  };
+  const detailSpecs = [
+    { label: 'Fabric', value: input.material },
+    { label: 'Size', value: input.size },
+    { label: 'Colour', value: input.colorName },
+  ];
+
+  const uploadedPaths: string[] = [];
+  const uploadedAssets: Array<{
+    objectPath: string;
+    fileName: string;
+    publicUrl: string;
+    mimeType: string;
+    bytes: Buffer;
+    altText: string;
+  }> = [];
+  const publicBase = `${(process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL)?.replace(/\/$/, '')}/storage/v1/object/public/${MEDIA_BUCKET}`;
+
+  try {
+    for (const [index, image] of input.images.entries()) {
+      const extension = image.mimeType === 'image/png' ? 'png' : image.mimeType === 'image/webp' ? 'webp' : 'jpg';
+      const objectPath = `catalog/${id}/${randomUUID()}.${extension}`;
+      const bytes = Buffer.from(image.dataBase64, 'base64');
+      const { error: uploadError } = await storage.storage
+        .from(MEDIA_BUCKET)
+        .upload(objectPath, bytes, {
+          contentType: image.mimeType,
+          cacheControl: '31536000',
+          upsert: false,
+        });
+      if (uploadError) {
+        throw new Error(`Could not upload product image ${index + 1}: ${uploadError.message}`);
+      }
+      uploadedPaths.push(objectPath);
+      uploadedAssets.push({
+        objectPath,
+        fileName: `${id}-${index + 1}.${extension}`,
+        publicUrl: `${publicBase}/${objectPath}`,
+        mimeType: image.mimeType,
+        bytes,
+        altText: image.altText,
+      });
+    }
+
+    const client = await database.connect();
+    try {
+      await client.query('begin');
+      const sortResult = await client.query<{ next_order: number }>(
+        'select coalesce(max(sort_order), -1) + 1 as next_order from public.products'
+      );
+      const sortOrder = sortResult.rows[0].next_order;
+      await client.query(
+        `insert into public.products (
+           id, slug, name, line, line_label, short_spec, card_meta, description,
+           full_description, price_usd, price_inr, price_eur, color_name, swatch_hex,
+           material_spec, closure, pocket_spec, weight_grams, care_note, dimensions,
+           detail_specs, is_apparel, is_active, sort_order
+         ) values (
+           $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,
+           $15,'','',0,$16,$17,$18,true,true,$19
+         )`,
+        [
+          id,
+          slug,
+          input.name,
+          input.line,
+          lineLabel,
+          `${input.material} · Size ${input.size}`,
+          `Size ${input.size}`,
+          input.description,
+          JSON.stringify([input.description]),
+          input.priceUsd,
+          input.priceInr,
+          input.priceEur,
+          input.colorName,
+          '#343438',
+          input.material,
+          'Follow the garment care label.',
+          JSON.stringify(dimensions),
+          JSON.stringify(detailSpecs),
+          sortOrder,
+        ]
+      );
+
+      for (const [index, asset] of uploadedAssets.entries()) {
+        const assetKind = index === 0 ? 'product_cutout' : 'product_lifestyle';
+        const { rows } = await client.query<{ id: string }>(
+          `insert into public.media_assets (
+             bucket_id, object_path, filename, public_url, mime_type, size_bytes,
+             asset_kind, is_active, alt_text, uploaded_at
+           ) values ($1,$2,$3,$4,$5,$6,$7,true,$8,now())
+           returning id`,
+          [
+            MEDIA_BUCKET,
+            asset.objectPath,
+            asset.fileName,
+            asset.publicUrl,
+            asset.mimeType,
+            asset.bytes.length,
+            assetKind,
+            asset.altText,
+          ]
+        );
+        const assetId = rows[0].id;
+        const roles =
+          index === 0
+            ? ['cutout', 'lifestyle']
+            : index === 1
+              ? ['secondary_cutout', 'lifestyle']
+              : ['lifestyle'];
+        for (const role of roles) {
+          await client.query(
+            `insert into public.product_images (product_id, media_asset_id, role, alt_text, sort_order)
+             values ($1,$2,$3,$4,$5)`,
+            [id, assetId, role, asset.altText, index]
+          );
+        }
+      }
+      await client.query('commit');
+    } catch (dbError) {
+      await client.query('rollback');
+      throw dbError;
+    } finally {
+      client.release();
+    }
+  } catch (cause) {
+    if (uploadedPaths.length > 0) {
+      const { error: cleanupError } = await storage.storage.from(MEDIA_BUCKET).remove(uploadedPaths);
+      if (cleanupError) {
+        console.error('Admin product image cleanup failed:', cleanupError.message);
+      }
+    }
+    throw cause;
+  }
+
+  invalidateServerCatalogCache();
+  console.info(`Admin ${adminEmail} created product ${id}.`);
+  return { status: 201, body: { id, slug, message: 'Product added to the storefront.' } };
+}
+
+export async function handleAdminApiRequest(
+  method: string,
+  requestPath: string,
+  authorization: string | undefined,
+  body: unknown
+): Promise<AdminApiResult> {
+  try {
+    const url = new URL(requestPath, 'http://localhost');
+    const segments = url.pathname.split('/').filter(Boolean).slice(2);
+    const auth = await authorize(authorization);
+    if (!auth.ok) return auth.response;
+
+    const database = getStoreDatabasePool();
+    if (!database) return error(503, 'The admin database is not configured.');
+
+    if (segments.length === 1 && segments[0] === 'session' && method === 'GET') {
+      return { status: 200, body: { email: auth.email, isOwner: auth.isOwner } };
+    }
+
+    if (segments.length === 1 && segments[0] === 'products' && method === 'GET') {
+      const { rows } = await database.query(
+        `select id, name, line, short_spec, price_usd, price_inr, price_eur, is_active, created_at
+         from public.products
+         order by created_at desc, id desc`
+      );
+      return { status: 200, body: { products: rows } };
+    }
+
+    if (segments.length === 1 && segments[0] === 'products' && method === 'POST') {
+      return await createProduct(body, auth.email);
+    }
+
+    if (segments.length === 1 && segments[0] === 'admins' && method === 'GET' && auth.isOwner) {
+      const { rows } = await database.query<{ email: string; created_at: Date }>(
+        'select email, created_at from public.catalog_admins order by email'
+      );
+      return {
+        status: 200,
+        body: {
+          admins: [
+            { email: PRIMARY_ADMIN_EMAIL, isOwner: true },
+            ...rows.map((row) => ({ email: row.email, isOwner: false, createdAt: row.created_at })),
+          ],
+        },
+      };
+    }
+
+    if (segments.length === 1 && segments[0] === 'admins' && method === 'POST' && auth.isOwner) {
+      const email =
+        isRecord(body) && typeof body.email === 'string'
+          ? body.email.trim().toLowerCase()
+          : '';
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+        return error(400, 'Enter a valid admin email address.');
+      }
+      if (email === PRIMARY_ADMIN_EMAIL) {
+        return error(400, 'The primary owner is already an administrator.');
+      }
+      await database.query(
+        'insert into public.catalog_admins (email, added_by) values ($1,$2) on conflict (email) do nothing',
+        [email, auth.email]
+      );
+      return { status: 201, body: { email, message: 'Admin access granted.' } };
+    }
+
+    if (segments.length === 2 && segments[0] === 'admins' && method === 'DELETE' && auth.isOwner) {
+      const email = decodeURIComponent(segments[1]).trim().toLowerCase();
+      if (email === PRIMARY_ADMIN_EMAIL) {
+        return error(400, 'The primary owner cannot be removed.');
+      }
+      await database.query('delete from public.catalog_admins where email = $1', [email]);
+      return { status: 200, body: { message: 'Admin access removed.' } };
+    }
+
+    if (
+      (segments[0] === 'admins' && !auth.isOwner) ||
+      (segments.length === 2 && segments[0] === 'admins')
+    ) {
+      return error(403, 'Only the primary owner can manage admin access.');
+    }
+    return error(404, 'Admin API route not found.');
+  } catch (cause) {
+    console.error('Admin API request failed:', cause);
+    return error(500, 'The admin request could not be completed.');
+  }
+}

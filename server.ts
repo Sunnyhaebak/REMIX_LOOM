@@ -6,6 +6,7 @@ import {
   createRazorpayOrder,
   verifyRazorpayPayment,
 } from './src/utils/razorpayApi.js';
+import { handleAdminApiRequest } from './src/utils/adminApi.js';
 
 dotenv.config({ path: ['.env.local', '.env'] });
 
@@ -15,7 +16,18 @@ const distPath = path.resolve(process.cwd(), 'dist');
 const isProduction =
   process.env.NODE_ENV === 'production' || process.argv.includes('--production');
 
+app.use('/api/admin', express.json({ limit: '5mb' }));
 app.use(express.json({ limit: '16kb' }));
+
+app.all('/api/admin/*', async (req: Request, res: Response) => {
+  const result = await handleAdminApiRequest(
+    req.method,
+    req.originalUrl,
+    req.headers.authorization,
+    req.body
+  );
+  res.status(result.status).json(result.body);
+});
 
 app.post('/api/razorpay/orders', async (req: Request, res: Response) => {
   const result = await createRazorpayOrder(req.body, req.headers.authorization);

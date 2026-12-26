@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Menu, X } from 'lucide-react';
 import { PixelBagIcon } from './PixelCraftIcons';
 
-export type ActivePage = 'home' | 'shop' | 'product' | 'shipping-care';
+export type ActivePage = 'home' | 'shop' | 'product' | 'shipping-care' | 'admin';
 
 interface NavbarProps {
   activePage: ActivePage;
@@ -34,7 +34,7 @@ export function Navbar({ activePage, cartCount, onNavigate, onOpenBag }: NavbarP
           MEIN <span className="font-pixel">CRAFTR</span>
         </a>
 
-        {/* Zone 2: 3 concise single-line text nav links (Home, Shop All, Shipping & Care) */}
+        {/* Primary navigation */}
         <nav
           aria-label="Primary navigation"
           className="hidden md:flex items-center gap-8 text-[16px] font-medium text-[#57534E]"
@@ -80,6 +80,20 @@ export function Navbar({ activePage, cartCount, onNavigate, onOpenBag }: NavbarP
             }`}
           >
             Shipping &amp; Care
+          </a>
+          <a
+            href="/admin"
+            onClick={(e) => {
+              e.preventDefault();
+              handleLinkClick('admin');
+            }}
+            className={`min-h-[48px] inline-flex items-center whitespace-nowrap shrink-0 border-b-2 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D1D1F] ${
+              activePage === 'admin'
+                ? 'border-[#1D1D1F] text-[#1D1D1F]'
+                : 'border-transparent hover:text-[#1D1D1F] hover:border-[#D6D0C4]'
+            }`}
+          >
+            Admin
           </a>
         </nav>
 
@@ -138,6 +152,13 @@ export function Navbar({ activePage, cartCount, onNavigate, onOpenBag }: NavbarP
             className="min-h-[48px] px-4 text-left text-[17px] font-medium text-[#1D1D1F] rounded-2xl liquid-glass-btn cursor-pointer"
           >
             Shipping &amp; Care
+          </button>
+          <button
+            type="button"
+            onClick={() => handleLinkClick('admin')}
+            className="min-h-[48px] px-4 text-left text-[17px] font-medium text-[#1D1D1F] rounded-2xl liquid-glass-btn cursor-pointer"
+          >
+            Admin
           </button>
         </nav>
       )}

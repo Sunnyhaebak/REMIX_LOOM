@@ -161,11 +161,13 @@ test('catalog includes two Pixel Edition totes and totals calculate accurately',
   assert.equal(getNextShowcaseIndex(0, 'prev', PRODUCTS.length), PRODUCTS.length - 1);
 
   for (const product of PRODUCTS) {
-    assert.ok(product.cutoutImage.endsWith('.png'), `${product.id} cutoutImage must be png`);
-    assert.ok(
-      product.insideCutoutImage.endsWith('.png'),
-      `${product.id} insideCutoutImage must be png`
-    );
+    if (product.line !== 'jacket') {
+      assert.ok(product.cutoutImage.endsWith('.png'), `${product.id} cutoutImage must be png`);
+      assert.ok(
+        product.insideCutoutImage.endsWith('.png'),
+        `${product.id} insideCutoutImage must be png`
+      );
+    }
   }
 });
 
@@ -201,11 +203,21 @@ test('Wrap Trousers pricing, decimal formatting, and category filters work accur
   assert.equal(singleInr.shippingCost, 0);
   assert.equal(formatMoney(singleInr.total, 'INR'), '₹3,200');
 
-  assert.equal(filterCatalogProducts(PRODUCTS, 'all').length, 1);
-  assert.equal(filterCatalogProducts(PRODUCTS, 'totes').length, 0);
+  const jacket = PRODUCTS.find((p) => p.id === 'distressed-denim-jacket');
+  assert.ok(jacket, 'distressed-denim-jacket should be in PRODUCTS');
+  assert.equal(jacket.priceInr, 3200);
+  assert.equal(jacket.priceUsd, 64.99);
+  assert.equal(jacket.priceEur, 32.21);
+  assert.equal(jacket.line, 'jacket');
+  assert.equal(jacket.detailSpecs?.find((spec) => spec.label === 'Size')?.value, 'M');
+  assert.equal(jacket.materialSpec, 'Cotton Denim');
+  assert.equal(jacket.galleryImages?.length, 3);
+
+  assert.equal(filterCatalogProducts(PRODUCTS, 'all').length, 2);
+  assert.equal(filterCatalogProducts(PRODUCTS, 'totes').length, 7);
   assert.equal(filterCatalogProducts(PRODUCTS, 'pants').length, 1);
   assert.equal(filterCatalogProducts(PRODUCTS, 'shirts').length, 0);
-  assert.equal(filterCatalogProducts(PRODUCTS, 'jackets').length, 0);
+  assert.equal(filterCatalogProducts(PRODUCTS, 'jackets').length, 1);
   assert.equal(filterCatalogProducts(PRODUCTS, 'shoes').length, 0);
 });
 

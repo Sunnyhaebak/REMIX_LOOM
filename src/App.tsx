@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { PRODUCTS, PolicyKey, Product } from './data/products';
 import {
@@ -16,6 +16,7 @@ import { HomeShowcase } from './components/HomeShowcase';
 import { ProductCard } from './components/ProductCard';
 import { ProductDetailView } from './components/ProductDetailView';
 import { ComingSoonCollectionCard } from './components/ComingSoonCollectionCard';
+import { AdminView } from './components/AdminView';
 import { CheckoutDrawer } from './components/CheckoutDrawer';
 import { PolicyModal } from './components/PolicyModal';
 import { ShippingCareView } from './components/ShippingCareView';
@@ -118,7 +119,11 @@ const COMING_SOON_COLLECTIONS: Array<{
 
 export default function App() {
   const [catalog, setCatalog] = useState<Product[]>(PRODUCTS);
-  const [activePage, setActivePage] = useState<ActivePage>('home');
+  const [activePage, setActivePage] = useState<ActivePage>(() =>
+    window.location.pathname === '/admin' ? 'admin' : 'home'
+  );
+  const activePageRef = useRef(activePage);
+  activePageRef.current = activePage;
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [lineFilter, setLineFilter] = useState<ProductFilter>('all');
   const [currency, setCurrency] = useState<CurrencyCode>('USD');
@@ -215,7 +220,7 @@ export default function App() {
     };
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === 'SIGNED_IN') {
+      if (event === 'SIGNED_IN' && activePageRef.current !== 'admin') {
         setActivePage('shipping-care');
         window.setTimeout(() => {
           document.getElementById('shipping-care')?.scrollIntoView({ behavior: 'smooth' });
@@ -260,11 +265,18 @@ export default function App() {
   const availableProducts = filterCatalogProducts(catalog, 'all');
   const pantsCount = filterCatalogProducts(catalog, 'pants').length;
   const shirtsCount = filterCatalogProducts(catalog, 'shirts').length;
+  const jacketsCount = filterCatalogProducts(catalog, 'jackets').length;
+  const comingSoonCategories = [
+    ...(shirtsCount === 0 ? ['shirts'] : []),
+    ...(jacketsCount === 0 ? ['jackets'] : []),
+    'totes',
+    'shoes',
+  ];
 
   const shopMeta: Record<ProductFilter, { title: string; subtitle: string }> = {
     all: {
       title: 'Shop All',
-      subtitle: `${availableProducts.length} ${availableProducts.length === 1 ? 'style' : 'styles'} available now. Shirts, jackets, totes, and shoes are coming soon.`,
+      subtitle: `${availableProducts.length} ${availableProducts.length === 1 ? 'style' : 'styles'} available now. ${comingSoonCategories.join(', ')} coming soon.`,
     },
     pants: {
       title: 'Pants',
@@ -272,11 +284,13 @@ export default function App() {
     },
     shirts: {
       title: 'Shirts',
-      subtitle: 'The first shirt collection is being prepared.',
+      subtitle: shirtsCount
+        ? `${shirtsCount} shirt ${shirtsCount === 1 ? 'style' : 'styles'} available now.`
+        : 'The first shirt collection is being prepared.',
     },
     jackets: {
       title: 'Jackets',
-      subtitle: 'A one-of-a-kind distressed denim jacket is being prepared.',
+      subtitle: `${jacketsCount} cotton denim ${jacketsCount === 1 ? 'style' : 'styles'} available now.`,
     },
     totes: {
       title: 'Totes',
@@ -288,22 +302,31 @@ export default function App() {
     },
   };
   const currentShopMeta = shopMeta[lineFilter];
-  const upcomingCollections =
-    lineFilter === 'all'
-      ? COMING_SOON_COLLECTIONS
-      : filteredProducts.length === 0
-        ? COMING_SOON_COLLECTIONS.filter((collection) => collection.filter === lineFilter)
-        : [];
+  const upcomingCollections = (lineFilter === 'all'
+    ? COMING_SOON_COLLECTIONS
+    : filteredProducts.length === 0
+      ? COMING_SOON_COLLECTIONS.filter((collection) => collection.filter === lineFilter)
+      : []
+  ).filter((collection) => {
+    if (collection.filter === 'jackets') return jacketsCount === 0;
+    if (collection.filter === 'shirts') return shirtsCount === 0;
+    return true;
+  });
   const categoryTabs: Array<{ id: ProductFilter; label: string }> = [
     { id: 'all', label: `Available Now (${availableProducts.length})` },
     { id: 'pants', label: `Pants (${pantsCount})` },
-    { id: 'shirts', label: `Shirts (${shirtsCount || 'Coming Soon'})` },
-    { id: 'jackets', label: 'Jackets (Coming Soon)' },
+    { id: 'shirts', label: shirtsCount ? `Shirts (${shirtsCount})` : 'Shirts (Coming Soon)' },
+    { id: 'jackets', label: jacketsCount ? `Jackets (${jacketsCount})` : 'Jackets (Coming Soon)' },
     { id: 'totes', label: 'Totes (Coming Soon)' },
     { id: 'shoes', label: 'Shoes (Coming Soon)' },
   ];
 
   const handleNavigate = (page: ActivePage, sectionId?: string) => {
+    if (page === 'admin') {
+      window.history.pushState({}, '', '/admin');
+    } else if (window.location.pathname === '/admin') {
+      window.history.pushState({}, '', '/');
+    }
     setActivePage(page);
     if (page === 'shop') {
       setIsShopLoading(true);
@@ -494,13 +517,26 @@ export default function App() {
           />
         )}
 
+        {activePage === 'admin' && (
+          <AdminView
+            supabaseClient={supabase}
+            onBack={() => handleNavigate('home')}
+            onCreateAccount={() => handleNavigate('shipping-care')}
+            onCatalogChanged={async () => {
+              const items = await fetchStoreCatalog();
+              setCatalog(items);
+              return items;
+            }}
+          />
+        )}
+
         {activePage === 'shop' && (
           <section
             id="collection"
             className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 pt-[72px] sm:pt-[76px] pb-12 sm:pb-14"
           >
-            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-8">
-              <div>
+            <div className="grid grid-cols-1 gap-6 mb-8">
+              <div className="min-w-0">
                 <h1 className="font-display text-3xl sm:text-4xl font-medium text-[#1D1D1F]">
                   {currentShopMeta.title}
                 </h1>
@@ -510,11 +546,11 @@ export default function App() {
               </div>
 
               {/* Category Filter + Currency Switcher */}
-              <div className="flex flex-wrap lg:flex-nowrap items-center gap-3 shrink-0">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div
                   role="group"
                   aria-label="Filter collection by category"
-                  className="inline-flex flex-wrap items-center gap-1.5 p-1 liquid-glass rounded-2xl"
+                  className="inline-flex max-w-full flex-wrap items-center gap-1.5 p-1 liquid-glass rounded-2xl"
                 >
                   {categoryTabs.map((tab) => {
                     const active = lineFilter === tab.id;
@@ -618,7 +654,7 @@ export default function App() {
                   The First Clothing Drop
                 </h2>
                 <p className="mt-2.5 text-[15px] sm:text-[16px] text-[#6E6E73] leading-relaxed">
-                  Shop the wrap trousers now. Shirts, jackets, totes, and shoes are being prepared.
+                  Shop the trousers and denim now. More shirts and accessories are in development.
                 </p>
               </div>
 
@@ -646,10 +682,10 @@ export default function App() {
                 <div className="liquid-glass-card rounded-3xl p-6">
                   <PixelJacketMark className="w-7 h-7 text-[#1D1D1F] mb-4" />
                   <h3 className="font-display text-[17px] font-medium text-[#1D1D1F]">
-                    Jackets Coming Soon
+                    Jackets Available Now
                   </h3>
                   <p className="mt-2 text-[14.5px] text-[#6E6E73] leading-relaxed">
-                    Preview the denim jacket collection in Shop All.
+                    Shop the cotton denim jacket in Shop All.
                   </p>
                 </div>
 

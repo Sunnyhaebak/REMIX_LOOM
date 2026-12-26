@@ -1,0 +1,604 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import type { Session, SupabaseClient } from '@supabase/supabase-js';
+import type { Product } from '../data/products.js';
+import { ArrowLeft, ImagePlus, LockKeyhole, LogOut, Plus, ShieldCheck, Trash2 } from 'lucide-react';
+
+interface AdminViewProps {
+  supabaseClient: SupabaseClient | null;
+  onBack: () => void;
+  onCreateAccount: () => void;
+  onCatalogChanged: () => Promise<Product[]>;
+}
+
+interface AdminProduct {
+  id: string;
+  name: string;
+  line: string;
+  short_spec: string;
+  price_usd: string | number;
+  price_inr: string | number;
+  price_eur: string | number;
+  is_active: boolean;
+  created_at: string;
+}
+
+interface CatalogAdmin {
+  email: string;
+  isOwner: boolean;
+  createdAt?: string;
+}
+
+interface AdminSessionInfo {
+  email: string;
+  isOwner: boolean;
+}
+
+interface AdminProductImage {
+  fileName: string;
+  mimeType: string;
+  dataBase64: string;
+  altText: string;
+}
+
+async function adminRequest<T>(
+  session: Session,
+  path: string,
+  init: RequestInit = {}
+): Promise<T> {
+  const response = await fetch(path, {
+    ...init,
+    headers: {
+      Authorization: `Bearer ${session.access_token}`,
+      ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+      ...init.headers,
+    },
+  });
+  const payload = (await response.json().catch(() => ({}))) as {
+    error?: string;
+  } & T;
+  if (!response.ok) {
+    throw new Error(payload.error || `Admin request failed (${response.status}).`);
+  }
+  return payload;
+}
+
+function readImage(file: File, index: number, productName: string): Promise<AdminProductImage> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error(`Could not read ${file.name}.`));
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') {
+        reject(new Error(`Could not read ${file.name}.`));
+        return;
+      }
+      const comma = reader.result.indexOf(',');
+      resolve({
+        fileName: file.name,
+        mimeType: file.type,
+        dataBase64: reader.result.slice(comma + 1),
+        altText: `${productName} image ${index + 1}`,
+      });
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export function AdminView({
+  supabaseClient,
+  onBack,
+  onCreateAccount,
+  onCatalogChanged,
+}: AdminViewProps) {
+  const [session, setSession] = useState<Session | null>(null);
+  const [sessionLoading, setSessionLoading] = useState(Boolean(supabaseClient));
+  const [authLoading, setAuthLoading] = useState(false);
+  const [recoveryMode, setRecoveryMode] = useState(false);
+  const [emailInput, setEmailInput] = useState('sunnyhaebak@gmail.com');
+  const [password, setPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [authMessage, setAuthMessage] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [adminInfo, setAdminInfo] = useState<AdminSessionInfo | null>(null);
+  const [isCheckingAccess, setIsCheckingAccess] = useState(false);
+  const [products, setProducts] = useState<AdminProduct[]>([]);
+  const [admins, setAdmins] = useState<CatalogAdmin[]>([]);
+  const [newAdminEmail, setNewAdminEmail] = useState('');
+  const [productName, setProductName] = useState('');
+  const [category, setCategory] = useState<'pants' | 'tee' | 'jacket'>('jacket');
+  const [description, setDescription] = useState('');
+  const [size, setSize] = useState('');
+  const [material, setMaterial] = useState('');
+  const [colorName, setColorName] = useState('');
+  const [priceUsd, setPriceUsd] = useState('');
+  const [priceInr, setPriceInr] = useState('');
+  const [priceEur, setPriceEur] = useState('');
+  const [images, setImages] = useState<File[]>([]);
+  const [imageInputKey, setImageInputKey] = useState(0);
+  const [isSavingProduct, setIsSavingProduct] = useState(false);
+  const [isSavingAdmin, setIsSavingAdmin] = useState(false);
+  const [adminError, setAdminError] = useState('');
+  const [adminMessage, setAdminMessage] = useState('');
+
+  useEffect(() => {
+    if (!supabaseClient) {
+      setSessionLoading(false);
+      return;
+    }
+
+    let active = true;
+    const { data: { subscription } } = supabaseClient.auth.onAuthStateChange(
+      (event, nextSession) => {
+        if (!active) return;
+        setSession(nextSession);
+        if (event === 'PASSWORD_RECOVERY') setRecoveryMode(true);
+      }
+    );
+    void supabaseClient.auth.getSession().then(({ data, error }) => {
+      if (!active) return;
+      if (error) setAuthError(`Could not restore sign-in: ${error.message}`);
+      setSession(data.session);
+      setSessionLoading(false);
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, [supabaseClient]);
+
+  useEffect(() => {
+    if (!session) {
+      setAdminInfo(null);
+      setProducts([]);
+      setAdmins([]);
+      return;
+    }
+
+    let active = true;
+    setIsCheckingAccess(true);
+    setAdminError('');
+    void (async () => {
+      try {
+        const info = await adminRequest<AdminSessionInfo>(session, '/api/admin/session');
+        const productResult = await adminRequest<{ products: AdminProduct[] }>(
+          session,
+          '/api/admin/products'
+        );
+        const adminResult = info.isOwner
+          ? await adminRequest<{ admins: CatalogAdmin[] }>(session, '/api/admin/admins')
+          : { admins: [] };
+        if (!active) return;
+        setAdminInfo(info);
+        setProducts(productResult.products);
+        setAdmins(adminResult.admins);
+      } catch (error) {
+        if (!active) return;
+        setAdminInfo(null);
+        setAdminError(error instanceof Error ? error.message : 'Could not verify admin access.');
+      } finally {
+        if (active) setIsCheckingAccess(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [session]);
+
+  const handleSignIn = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!supabaseClient) return;
+    setAuthError('');
+    setAuthMessage('');
+    setAuthLoading(true);
+    try {
+      const { error } = await supabaseClient.auth.signInWithPassword({
+        email: emailInput.trim(),
+        password,
+      });
+      if (error) throw error;
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : 'Could not sign in.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handlePasswordReset = async () => {
+    if (!supabaseClient) return;
+    setAuthError('');
+    setAuthMessage('');
+    setAuthLoading(true);
+    try {
+      const { error } = await supabaseClient.auth.resetPasswordForEmail(emailInput.trim(), {
+        redirectTo: `${window.location.origin}/admin`,
+      });
+      if (error) throw error;
+      setAuthMessage('If this email has an account, a password reset link has been sent.');
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : 'Could not send a password reset link.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleSetPassword = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!supabaseClient) return;
+    setAuthError('');
+    setAuthMessage('');
+    if (newPassword.length < 8) {
+      setAuthError('Choose a password with at least 8 characters.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setAuthError('The passwords do not match.');
+      return;
+    }
+    setAuthLoading(true);
+    try {
+      const { error } = await supabaseClient.auth.updateUser({ password: newPassword });
+      if (error) throw error;
+      setRecoveryMode(false);
+      setPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setAuthMessage('Password updated. You can now use it to sign in.');
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : 'Could not update the password.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    if (!supabaseClient) return;
+    const { error } = await supabaseClient.auth.signOut();
+    if (error) setAdminError(`Could not sign out: ${error.message}`);
+    else {
+      setAdminInfo(null);
+      setAdminMessage('');
+    }
+  };
+
+  const reloadAdminData = async (currentSession: Session) => {
+    const result = await adminRequest<{ products: AdminProduct[] }>(
+      currentSession,
+      '/api/admin/products'
+    );
+    setProducts(result.products);
+  };
+
+  const handleAddProduct = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!session) return;
+    setAdminError('');
+    setAdminMessage('');
+    if (images.length === 0) {
+      setAdminError('Add at least one product image.');
+      return;
+    }
+    if (images.some((file) => file.size > 1_500_000)) {
+      setAdminError('Each image must be 1.5 MB or smaller.');
+      return;
+    }
+    if (images.reduce((total, file) => total + file.size, 0) > 3_000_000) {
+      setAdminError('The combined image size must be 3 MB or smaller.');
+      return;
+    }
+
+    setIsSavingProduct(true);
+    try {
+      const imageData = await Promise.all(images.map((file, index) => readImage(file, index, productName)));
+      const created = await adminRequest<{ id: string }>(session, '/api/admin/products', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: productName,
+          line: category,
+          description,
+          size,
+          material,
+          colorName,
+          priceUsd: Number(priceUsd),
+          priceInr: Number(priceInr),
+          priceEur: Number(priceEur),
+          images: imageData,
+        }),
+      });
+      await reloadAdminData(session);
+      const catalog = await onCatalogChanged();
+      if (!catalog.some((product) => product.id === created.id)) {
+        throw new Error('The product was saved, but the storefront could not load it. Refresh and check the catalog.');
+      }
+      setAdminMessage(`${productName} was added to the storefront.`);
+      setProductName('');
+      setDescription('');
+      setSize('');
+      setMaterial('');
+      setColorName('');
+      setPriceUsd('');
+      setPriceInr('');
+      setPriceEur('');
+      setImages([]);
+      setImageInputKey((key) => key + 1);
+    } catch (error) {
+      setAdminError(error instanceof Error ? error.message : 'Could not add this product.');
+    } finally {
+      setIsSavingProduct(false);
+    }
+  };
+
+  const handleAddAdmin = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!session || !newAdminEmail.trim()) return;
+    setAdminError('');
+    setAdminMessage('');
+    setIsSavingAdmin(true);
+    try {
+      await adminRequest(session, '/api/admin/admins', {
+        method: 'POST',
+        body: JSON.stringify({ email: newAdminEmail }),
+      });
+      const result = await adminRequest<{ admins: CatalogAdmin[] }>(
+        session,
+        '/api/admin/admins'
+      );
+      setAdmins(result.admins);
+      setNewAdminEmail('');
+      setAdminMessage('Admin access added. They can set a password using Forgot password after creating a verified account.');
+    } catch (error) {
+      setAdminError(error instanceof Error ? error.message : 'Could not add this admin.');
+    } finally {
+      setIsSavingAdmin(false);
+    }
+  };
+
+  const handleRemoveAdmin = async (email: string) => {
+    if (!session) return;
+    setAdminError('');
+    setAdminMessage('');
+    try {
+      await adminRequest(session, `/api/admin/admins/${encodeURIComponent(email)}`, {
+        method: 'DELETE',
+      });
+      setAdmins((current) => current.filter((admin) => admin.email !== email));
+      setAdminMessage(`Admin access removed for ${email}.`);
+    } catch (error) {
+      setAdminError(error instanceof Error ? error.message : 'Could not remove admin access.');
+    }
+  };
+
+  return (
+    <section className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 pt-[72px] sm:pt-[76px] pb-14">
+      <button
+        type="button"
+        onClick={onBack}
+        className="mb-6 min-h-[44px] px-4 inline-flex items-center gap-2 rounded-full liquid-glass-btn text-[15px] font-medium cursor-pointer"
+      >
+        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+        Back to Store
+      </button>
+
+      <div className="mb-8 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="text-sm font-semibold uppercase tracking-[0.12em] text-[#6E6E73]">
+            MEIN CRAFTR · PRIVATE
+          </p>
+          <h1 className="mt-1 font-display text-3xl sm:text-4xl font-medium text-[#1D1D1F]">
+            Catalog Admin
+          </h1>
+          <p className="mt-2 max-w-2xl text-[16px] leading-relaxed text-[#57534E]">
+            Add new products without changing the existing catalog. Product photos are uploaded to the store media library.
+          </p>
+        </div>
+        {session && (
+          <button
+            type="button"
+            onClick={() => void handleSignOut()}
+            className="min-h-[44px] px-4 inline-flex items-center gap-2 self-start rounded-full liquid-glass-btn text-[15px] font-medium cursor-pointer"
+          >
+            <LogOut className="h-4 w-4" aria-hidden="true" />
+            Sign out
+          </button>
+        )}
+      </div>
+
+      {sessionLoading || isCheckingAccess ? (
+        <div role="status" className="liquid-glass-card rounded-3xl p-8 text-[#57534E]">
+          Checking secure admin access…
+        </div>
+      ) : recoveryMode ? (
+        <form onSubmit={(event) => void handleSetPassword(event)} className="liquid-glass-card max-w-xl rounded-3xl p-6 sm:p-8 space-y-4">
+          <div className="flex items-center gap-3">
+            <LockKeyhole className="h-6 w-6" aria-hidden="true" />
+            <h2 className="font-display text-2xl font-medium">Set a new password</h2>
+          </div>
+          <label className="block text-sm font-medium">
+            New password
+            <input required minLength={8} type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} className="mt-1.5 min-h-12 w-full rounded-xl border border-white/70 bg-white/55 px-4" />
+          </label>
+          <label className="block text-sm font-medium">
+            Confirm password
+            <input required minLength={8} type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} className="mt-1.5 min-h-12 w-full rounded-xl border border-white/70 bg-white/55 px-4" />
+          </label>
+          {authError && <p role="alert" className="text-sm font-medium text-[#B42318]">{authError}</p>}
+          <button type="submit" disabled={authLoading} className="min-h-12 rounded-full liquid-glass-btn px-6 font-semibold disabled:opacity-50">
+            {authLoading ? 'Updating…' : 'Update password'}
+          </button>
+        </form>
+      ) : !session || !adminInfo ? (
+        <form onSubmit={(event) => void handleSignIn(event)} className="liquid-glass-card max-w-xl rounded-3xl p-6 sm:p-8 space-y-4">
+          <div className="flex items-center gap-3">
+            <ShieldCheck className="h-6 w-6" aria-hidden="true" />
+            <h2 className="font-display text-2xl font-medium">Admin sign in</h2>
+          </div>
+          <p className="text-[15px] text-[#57534E]">
+            Only the primary owner and explicitly approved, verified admin accounts can enter.
+          </p>
+          <label className="block text-sm font-medium">
+            Email
+            <input required type="email" autoComplete="username" value={emailInput} onChange={(event) => setEmailInput(event.target.value)} className="mt-1.5 min-h-12 w-full rounded-xl border border-white/70 bg-white/55 px-4" />
+          </label>
+          <label className="block text-sm font-medium">
+            Password
+            <input required type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} className="mt-1.5 min-h-12 w-full rounded-xl border border-white/70 bg-white/55 px-4" />
+          </label>
+          {authError && <p role="alert" className="text-sm font-medium text-[#B42318]">{authError}</p>}
+          {adminError && <p role="alert" className="text-sm font-medium text-[#B42318]">{adminError}</p>}
+          {authMessage && <p role="status" className="text-sm font-medium text-emerald-800">{authMessage}</p>}
+          <div className="flex flex-wrap gap-3">
+            <button type="submit" disabled={authLoading || !supabaseClient} className="min-h-12 rounded-full liquid-glass-btn px-6 font-semibold disabled:opacity-50">
+              {authLoading ? 'Signing in…' : 'Sign in'}
+            </button>
+            <button type="button" onClick={() => void handlePasswordReset()} disabled={authLoading || !supabaseClient} className="min-h-12 px-4 text-sm font-medium underline underline-offset-4 disabled:opacity-50">
+              Forgot password?
+            </button>
+          </div>
+          <p className="text-xs leading-relaxed text-[#6E6E73]">
+            First time here? Create and verify an account with the store’s email sign-in, then use Forgot password to set your admin password.
+          </p>
+          <button type="button" onClick={onCreateAccount} className="text-sm font-semibold underline underline-offset-4">
+            Create or verify an account
+          </button>
+        </form>
+      ) : (
+        <div className="space-y-8">
+          <div className="liquid-glass-card flex flex-col gap-2 rounded-2xl p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            <p className="text-[15px] text-[#57534E]">
+              Signed in as <strong className="text-[#1D1D1F]">{adminInfo.email}</strong>
+            </p>
+            <span className="inline-flex items-center gap-2 text-sm font-semibold text-emerald-800">
+              <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+              {adminInfo.isOwner ? 'Primary owner' : 'Catalog admin'}
+            </span>
+          </div>
+
+          {adminError && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-[#B42318]">{adminError}</p>}
+          {adminMessage && <p role="status" className="rounded-xl bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900">{adminMessage}</p>}
+
+          <form onSubmit={(event) => void handleAddProduct(event)} className="liquid-glass-card rounded-3xl p-5 sm:p-8">
+            <div className="mb-6">
+              <h2 className="font-display text-2xl font-medium">Add a product</h2>
+              <p className="mt-1 text-sm text-[#6E6E73]">Creates a new active listing; existing items are not edited.</p>
+            </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <label className="text-sm font-medium">
+                Product name
+                <input required maxLength={120} value={productName} onChange={(event) => setProductName(event.target.value)} className="mt-1.5 min-h-12 w-full rounded-xl border border-white/70 bg-white/55 px-4" />
+              </label>
+              <label className="text-sm font-medium">
+                Category
+                <select value={category} onChange={(event) => setCategory(event.target.value as typeof category)} className="mt-1.5 min-h-12 w-full rounded-xl border border-white/70 bg-white/55 px-4">
+                  <option value="pants">Pants</option>
+                  <option value="tee">Shirts</option>
+                  <option value="jacket">Jackets</option>
+                </select>
+              </label>
+              <label className="text-sm font-medium">
+                Material
+                <input required maxLength={120} value={material} onChange={(event) => setMaterial(event.target.value)} placeholder="e.g. Cotton denim" className="mt-1.5 min-h-12 w-full rounded-xl border border-white/70 bg-white/55 px-4" />
+              </label>
+              <label className="text-sm font-medium">
+                Size
+                <input required maxLength={80} value={size} onChange={(event) => setSize(event.target.value)} placeholder="e.g. M" className="mt-1.5 min-h-12 w-full rounded-xl border border-white/70 bg-white/55 px-4" />
+              </label>
+              <label className="text-sm font-medium">
+                Colour
+                <input required maxLength={80} value={colorName} onChange={(event) => setColorName(event.target.value)} placeholder="e.g. Dark denim" className="mt-1.5 min-h-12 w-full rounded-xl border border-white/70 bg-white/55 px-4" />
+              </label>
+              <label className="text-sm font-medium sm:col-span-2">
+                Description
+                <textarea required maxLength={2000} rows={3} value={description} onChange={(event) => setDescription(event.target.value)} className="mt-1.5 w-full rounded-xl border border-white/70 bg-white/55 px-4 py-3" />
+              </label>
+              <label className="text-sm font-medium">
+                Price (USD)
+                <input required min="0.01" step="0.01" type="number" value={priceUsd} onChange={(event) => setPriceUsd(event.target.value)} className="mt-1.5 min-h-12 w-full rounded-xl border border-white/70 bg-white/55 px-4" />
+              </label>
+              <label className="text-sm font-medium">
+                Price (INR)
+                <input required min="0.01" step="0.01" type="number" value={priceInr} onChange={(event) => setPriceInr(event.target.value)} className="mt-1.5 min-h-12 w-full rounded-xl border border-white/70 bg-white/55 px-4" />
+              </label>
+              <label className="text-sm font-medium">
+                Price (EUR)
+                <input required min="0.01" step="0.01" type="number" value={priceEur} onChange={(event) => setPriceEur(event.target.value)} className="mt-1.5 min-h-12 w-full rounded-xl border border-white/70 bg-white/55 px-4" />
+              </label>
+              <label className="text-sm font-medium sm:col-span-2">
+                Product images (up to 5; first image is the listing cover)
+                <span className="mt-1.5 flex min-h-14 items-center gap-3 rounded-xl border border-dashed border-[#A8A29A] bg-white/35 px-4">
+                  <ImagePlus className="h-5 w-5 shrink-0" aria-hidden="true" />
+                  <input
+                    key={imageInputKey}
+                    required
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    multiple
+                    onChange={(event) => setImages(Array.from(event.target.files ?? []))}
+                    className="min-w-0 flex-1 text-sm"
+                  />
+                </span>
+                <span className="mt-1 block text-xs text-[#6E6E73]">
+                  {images.length
+                    ? `${images.length} image${images.length === 1 ? '' : 's'} selected`
+                    : 'JPEG, PNG or WebP · 1.5 MB max per image · 3 MB total'}
+                </span>
+              </label>
+            </div>
+            <button type="submit" disabled={isSavingProduct} className="mt-6 min-h-12 inline-flex items-center gap-2 rounded-full liquid-glass-btn px-6 font-semibold disabled:opacity-50">
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              {isSavingProduct ? 'Saving product…' : 'Add product'}
+            </button>
+          </form>
+
+          {adminInfo.isOwner && (
+            <section className="liquid-glass-card rounded-3xl p-5 sm:p-8">
+              <h2 className="font-display text-2xl font-medium">Admin access</h2>
+              <p className="mt-1 text-sm text-[#6E6E73]">Only the primary owner can authorize or remove catalog admins.</p>
+              <form onSubmit={(event) => void handleAddAdmin(event)} className="mt-5 flex flex-col gap-3 sm:flex-row">
+                <input required type="email" value={newAdminEmail} onChange={(event) => setNewAdminEmail(event.target.value)} placeholder="admin@example.com" className="min-h-12 flex-1 rounded-xl border border-white/70 bg-white/55 px-4" />
+                <button type="submit" disabled={isSavingAdmin} className="min-h-12 rounded-full liquid-glass-btn px-5 font-semibold disabled:opacity-50">
+                  {isSavingAdmin ? 'Adding…' : 'Add admin'}
+                </button>
+              </form>
+              <ul className="mt-5 divide-y divide-[#1D1D1F]/10">
+                {admins.map((admin) => (
+                  <li key={admin.email} className="flex items-center justify-between gap-3 py-3">
+                    <span className="text-sm font-medium">{admin.email}{admin.isOwner ? ' · Owner' : ''}</span>
+                    {!admin.isOwner && (
+                      <button type="button" onClick={() => void handleRemoveAdmin(admin.email)} aria-label={`Remove admin ${admin.email}`} className="min-h-10 min-w-10 inline-flex items-center justify-center rounded-full hover:bg-white/50">
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          <section className="liquid-glass-card rounded-3xl p-5 sm:p-8">
+            <div className="mb-5 flex items-end justify-between gap-3">
+              <div>
+                <h2 className="font-display text-2xl font-medium">Store catalog</h2>
+                <p className="mt-1 text-sm text-[#6E6E73]">Existing listings are shown for reference and are not changed by this screen.</p>
+              </div>
+              <span className="text-sm tabular-nums text-[#6E6E73]">{products.length} items</span>
+            </div>
+            <div className="space-y-2">
+              {products.map((product) => (
+                <article key={product.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white/35 px-4 py-3">
+                  <div>
+                    <h3 className="font-medium">{product.name}</h3>
+                    <p className="text-xs text-[#6E6E73]">{product.line} · {product.short_spec}</p>
+                  </div>
+                  <div className="text-right text-xs tabular-nums text-[#57534E]">
+                    <p>${Number(product.price_usd).toFixed(2)} · ₹{Number(product.price_inr).toLocaleString('en-IN')} · €{Number(product.price_eur).toFixed(2)}</p>
+                    <p>{product.is_active ? 'Live' : 'Hidden'}</p>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
+    </section>
+  );
+}

@@ -7,6 +7,7 @@ import type {
 } from '../data/products.js';
 import { PRODUCTS } from '../data/products.js';
 import { supabase } from './supabaseClient.js';
+import { filterCatalogProducts } from './storeLogic.js';
 
 interface JoinedMediaAsset {
   public_url: string;
@@ -60,6 +61,7 @@ const VALID_LINES = new Set<ProductLine>([
   'tee',
   'jacket',
 ]);
+const FALLBACK_CATALOG = filterCatalogProducts(PRODUCTS, 'all');
 
 function unwrapMediaAsset(
   value: JoinedMediaAsset | JoinedMediaAsset[] | null
@@ -188,7 +190,7 @@ function mapProductRow(row: ProductRow, fallbackById: Map<string, Product>): Pro
 }
 
 export async function fetchStoreCatalog(): Promise<Product[]> {
-  if (!supabase) return PRODUCTS;
+  if (!supabase) return FALLBACK_CATALOG;
 
   const { data, error } = await supabase
     .from('products')
@@ -209,7 +211,7 @@ export async function fetchStoreCatalog(): Promise<Product[]> {
     .order('sort_order', { ascending: true });
 
   if (error || !data || data.length === 0) {
-    return PRODUCTS;
+    return FALLBACK_CATALOG;
   }
 
   const fallbackById = new Map(PRODUCTS.map((p) => [p.id, p]));
@@ -217,5 +219,5 @@ export async function fetchStoreCatalog(): Promise<Product[]> {
     .map((row) => mapProductRow(row, fallbackById))
     .filter((item): item is Product => item !== null);
 
-  return mapped.length > 0 ? mapped : PRODUCTS;
+  return mapped.length > 0 ? mapped : FALLBACK_CATALOG;
 }

@@ -108,7 +108,12 @@ export function filterCatalogProducts(
     case 'jackets':
       return products.filter((product) => product.line === 'jacket');
     case 'totes':
-      return [];
+      return products.filter(
+        (product) =>
+          product.line === 'canvas' ||
+          product.line === 'microsuede' ||
+          product.line === 'pixel'
+      );
     case 'pants':
       return products.filter((product) => product.line === 'pants');
     case 'shoes':
@@ -116,7 +121,10 @@ export function filterCatalogProducts(
     case 'all':
     default:
       return products.filter(
-        (product) => product.line === 'pants' || product.line === 'tee'
+        (product) =>
+          product.line === 'pants' ||
+          product.line === 'tee' ||
+          product.line === 'jacket'
       );
   }
 }
