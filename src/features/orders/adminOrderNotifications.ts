@@ -61,7 +61,8 @@ function isOrderConfirmation(value: unknown): value is OrderConfirmation {
       typeof item.unitPrice === 'number' &&
       typeof item.lineTotal === 'number' &&
       Number.isFinite(item.lineTotal) &&
-      (item.size === undefined || typeof item.size === 'string')
+      (item.size === undefined || typeof item.size === 'string') &&
+      (item.sizeLabel === undefined || typeof item.sizeLabel === 'string')
   );
 }
 
@@ -96,12 +97,12 @@ export function buildAdminOrderEmail(
 ): { subject: string; text: string; html: string } {
   const escape = escapeHtml;
   const itemsText = order.items
-    .map((item) => `- ${item.name}${item.size ? ` · ${item.size}` : ''} × ${item.quantity}: ${formatAmount(item.lineTotal, order.currency)}`)
+    .map((item) => `- ${item.name}${item.size ? ` · ${item.sizeLabel ?? 'Size'} ${item.size}` : ''} × ${item.quantity}: ${formatAmount(item.lineTotal, order.currency)}`)
     .join('\n');
   const itemRows = order.items
     .map(
       (item) =>
-        `<tr><td style="padding:8px;border-bottom:1px solid #e7e2d8">${escape(item.name)}${item.size ? ` · ${escape(item.size)}` : ''} × ${item.quantity}</td><td style="padding:8px;border-bottom:1px solid #e7e2d8;text-align:right">${escape(formatAmount(item.lineTotal, order.currency))}</td></tr>`
+        `<tr><td style="padding:8px;border-bottom:1px solid #e7e2d8">${escape(item.name)}${item.size ? ` · ${escape(item.sizeLabel ?? 'Size')} ${escape(item.size)}` : ''} × ${item.quantity}</td><td style="padding:8px;border-bottom:1px solid #e7e2d8;text-align:right">${escape(formatAmount(item.lineTotal, order.currency))}</td></tr>`
     )
     .join('');
   const address = order.address;

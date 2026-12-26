@@ -358,24 +358,24 @@ export const PRODUCTS: Product[] = [
       { label: 'Size', value: 'M' },
     ],
     sizeOptions: [{ label: 'M', isAvailable: true }],
-    image: '/src/assets/images/distressed_denim_jacket_front.jpg',
-    cutoutImage: '/src/assets/images/distressed_denim_jacket_front.jpg',
-    insideCutoutImage: '/src/assets/images/distressed_denim_jacket_back.jpg',
+    image: '/src/assets/images/distressed_denim_jacket_front_cutout.png',
+    cutoutImage: '/src/assets/images/distressed_denim_jacket_front_cutout.png',
+    insideCutoutImage: '/src/assets/images/distressed_denim_jacket_back_cutout.png',
     galleryAlts: [
       'Distressed Denim Jacket front view',
       'Distressed Denim Jacket back view',
     ],
     galleryImages: [
       {
-        src: '/src/assets/images/distressed_denim_jacket_front.jpg',
+        src: '/src/assets/images/distressed_denim_jacket_front_cutout.png',
         alt: 'Distressed Denim Jacket front view',
       },
       {
-        src: '/src/assets/images/distressed_denim_jacket_back.jpg',
+        src: '/src/assets/images/distressed_denim_jacket_back_cutout.png',
         alt: 'Distressed Denim Jacket back view',
       },
       {
-        src: '/src/assets/images/distressed_denim_jacket_detail.jpg',
+        src: '/src/assets/images/distressed_denim_jacket_detail_cutout.png',
         alt: 'Distressed Denim Jacket graphic detail',
       },
     ],
@@ -432,7 +432,7 @@ export const PRODUCTS: Product[] = [
       { label: 'Length', value: 'Full Length' },
     ],
     sizeOptions: [{ label: 'Adjustable Wrap Closure (30–36)', isAvailable: true }],
-    image: '/src/assets/images/wrap_trousers_chocolate_front.jpg',
+    image: '/src/assets/images/wrap_trousers_chocolate_front_tie_cutout.png',
     cutoutImage: '/src/assets/images/wrap_trousers_chocolate_front_cutout.png',
     insideCutoutImage: '/src/assets/images/wrap_trousers_chocolate_side_cutout.png',
     galleryAlts: [
@@ -441,15 +441,15 @@ export const PRODUCTS: Product[] = [
     ],
     galleryImages: [
       {
-        src: '/src/assets/images/wrap_trousers_chocolate_front_tie.jpg',
+        src: '/src/assets/images/wrap_trousers_chocolate_front_tie_cutout.png',
         alt: 'The Wrap Trousers — Chocolate Brown front with side tie',
       },
       {
-        src: '/src/assets/images/wrap_trousers_chocolate_back.jpg',
+        src: '/src/assets/images/wrap_trousers_chocolate_back_cutout.png',
         alt: 'The Wrap Trousers — Chocolate Brown back view',
       },
       {
-        src: '/src/assets/images/wrap_trousers_chocolate_side_reference.jpg',
+        src: '/src/assets/images/wrap_trousers_chocolate_side_reference_cutout.png',
         alt: 'The Wrap Trousers — Chocolate Brown side view',
       },
     ],

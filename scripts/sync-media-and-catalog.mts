@@ -336,10 +336,19 @@ async function main() {
                name = excluded.name,
                line = excluded.line,
                line_label = excluded.line_label,
-               short_spec = excluded.short_spec,
-               card_meta = excluded.card_meta,
+               short_spec = case
+                 when public.products.is_apparel then public.products.short_spec
+                 else excluded.short_spec
+               end,
+               card_meta = case
+                 when public.products.is_apparel then public.products.card_meta
+                 else excluded.card_meta
+               end,
                description = excluded.description,
-               full_description = excluded.full_description,
+               full_description = case
+                 when public.products.is_apparel then public.products.full_description
+                 else excluded.full_description
+               end,
                price_usd = excluded.price_usd,
                price_inr = excluded.price_inr,
                price_eur = excluded.price_eur,
@@ -350,8 +359,14 @@ async function main() {
                pocket_spec = excluded.pocket_spec,
                weight_grams = excluded.weight_grams,
                care_note = excluded.care_note,
-               dimensions = excluded.dimensions,
-               detail_specs = excluded.detail_specs,
+               dimensions = case
+                 when public.products.is_apparel then public.products.dimensions
+                 else excluded.dimensions
+               end,
+               detail_specs = case
+                 when public.products.is_apparel then public.products.detail_specs
+                 else excluded.detail_specs
+               end,
                badge_text = excluded.badge_text,
                is_pixel_edition = excluded.is_pixel_edition,
                pixel_prefix = excluded.pixel_prefix,

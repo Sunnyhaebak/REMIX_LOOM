@@ -5,6 +5,7 @@ import {
   addToCart,
   updateCartQuantity,
   getCartCount,
+  getProductSizeLabel,
   calculateTotals,
   formatMoney,
   validateShippingAddress,
@@ -166,6 +167,16 @@ test('buildOrderConfirmation preserves the selected apparel size', () => {
   });
 
   assert.equal(receipt.items[0].size, 'Adjustable Wrap Closure (30–36)');
+  assert.equal(receipt.items[0].sizeLabel, 'Waist');
+});
+
+test('product size labels distinguish pants waist measurements from garment sizes', () => {
+  const pants = PRODUCTS.find((product) => product.line === 'pants');
+  const jacket = PRODUCTS.find((product) => product.line === 'jacket');
+  assert.ok(pants);
+  assert.ok(jacket);
+  assert.equal(getProductSizeLabel(pants), 'Waist');
+  assert.equal(getProductSizeLabel(jacket), 'Size');
 });
 
 test('customer login validation and order lookup work accurately', () => {

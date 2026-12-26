@@ -49,3 +49,26 @@ test('product sizes cannot be edited without an authorized session', async () =>
 
   assert.equal(result.status, 401);
 });
+
+test('product availability cannot be changed without an authorized session', async () => {
+  const result = await handleAdminApiRequest(
+    'PATCH',
+    '/api/admin/products/product-id/status',
+    undefined,
+    { isActive: false }
+  );
+
+  assert.equal(result.status, 401);
+});
+
+test('admin access-link rejects malformed addresses before database access', async () => {
+  const result = await handleAdminApiRequest(
+    'POST',
+    '/api/admin/access-link',
+    undefined,
+    { email: 'not-an-email' }
+  );
+
+  assert.equal(result.status, 400);
+  assert.equal(result.body.error, 'Enter a valid admin email address.');
+});

@@ -19,6 +19,7 @@ import { DashboardSkeletonScreen, InlineSkeletonLoader } from './SkeletonLoader'
 
 interface ShippingCareViewProps {
   customer: CustomerSession | null;
+  initialEmail?: string;
   orders: OrderConfirmation[];
   isSupabaseConfigured: boolean;
   isLoadingAccountData: boolean;
@@ -33,6 +34,7 @@ interface ShippingCareViewProps {
 
 export function ShippingCareView({
   customer,
+  initialEmail = '',
   orders,
   isSupabaseConfigured,
   isLoadingAccountData,
@@ -53,6 +55,10 @@ export function ShippingCareView({
   const [isSendingOtp, setIsSendingOtp] = useState(false);
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
   const [isRefreshingInline, setIsRefreshingInline] = useState(false);
+
+  useEffect(() => {
+    if (initialEmail) setEmailInput(initialEmail);
+  }, [initialEmail]);
 
   useEffect(() => {
     if (!isRefreshingInline) return;
@@ -231,7 +237,7 @@ export function ShippingCareView({
                   </button>
                 )}
                 <span className="text-[13px] text-[#57534E]">
-                  Guest orders appear after you verify the checkout email.
+                  Guest orders appear after you verify the checkout email. Sign in with the same address used at checkout.
                 </span>
               </div>
             </form>
@@ -334,7 +340,7 @@ export function ShippingCareView({
                         {order.items.map((item) => (
                           <li key={`${item.productId}:${item.size ?? ''}`} className="flex justify-between gap-3">
                             <span>
-                              {item.name}{item.size ? ` · ${item.size}` : ''} × {item.quantity}
+                              {item.name}{item.size ? ` · ${item.sizeLabel ?? 'Size'} ${item.size}` : ''} × {item.quantity}
                             </span>
                             <span className="font-medium tabular-nums shrink-0">
                               {formatMoney(item.lineTotal, order.currency)}

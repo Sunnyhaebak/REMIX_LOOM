@@ -65,6 +65,14 @@ function cleanText(value: unknown, maxLength: number): string | null {
   return text.length > 0 && text.length <= maxLength ? text : null;
 }
 
+function normalizeAdminEmail(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const email = value.trim().toLowerCase();
+  return email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+    ? email
+    : null;
+}
+
 function parsePrice(value: unknown): number | null {
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > 1_000_000) {
     return null;
@@ -148,6 +156,83 @@ function getStorageClient() {
   return createClient(supabaseUrl, serviceKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
+}
+
+function getAdminRedirectUrl(): string {
+  const siteUrl =
+    process.env.ADMIN_SITE_URL ??
+    (process.env.NODE_ENV === 'production'
+      ? 'https://remix-loom.vercel.app'
+      : 'http://localhost:3000');
+  const url = new URL(siteUrl);
+  if (
+    (url.protocol !== 'https:' && url.hostname !== 'localhost') ||
+    (url.protocol !== 'http:' && url.protocol !== 'https:')
+  ) {
+    throw new Error('ADMIN_SITE_URL must use HTTPS, except for localhost development.');
+  }
+  return new URL('/admin', url).toString();
+}
+
+async function sendAdminSetupEmail(email: string): Promise<void> {
+  const serviceClient = getStorageClient();
+  if (!serviceClient) {
+    throw new Error('Supabase service-role configuration is missing.');
+  }
+  const redirectTo = getAdminRedirectUrl();
+  const { error: inviteError } = await serviceClient.auth.admin.inviteUserByEmail(email, {
+    redirectTo,
+  });
+  if (!inviteError) return;
+
+  if (!/already.{0,30}(registered|exists)|user.*already/i.test(inviteError.message)) {
+    console.error('Could not send Supabase admin invitation:', inviteError);
+    throw new Error('Supabase could not send the admin setup email.');
+  }
+
+  const authClient = getSupabaseAuthClient();
+  if (!authClient) {
+    throw new Error('Supabase authentication is not configured.');
+  }
+  const { error: resetError } = await authClient.auth.resetPasswordForEmail(email, {
+    redirectTo,
+  });
+  if (resetError) {
+    console.error('Could not send Supabase admin password reset:', resetError);
+    throw new Error('Supabase could not send the admin password email.');
+  }
+}
+
+async function requestAdminAccessLink(
+  database: NonNullable<ReturnType<typeof getStoreDatabasePool>>,
+  email: string
+): Promise<AdminApiResult> {
+  const { rows } = await database.query(
+    'select email from public.catalog_admins where email = $1',
+    [email]
+  );
+  if (rows.length === 0) {
+    return {
+      status: 200,
+      body: { message: 'If this email is authorized for admin access, a setup email will be sent.' },
+    };
+  }
+
+  const authClient = getSupabaseAuthClient();
+  if (!authClient) {
+    return error(503, 'Supabase authentication is not configured.');
+  }
+  const { error: resetError } = await authClient.auth.resetPasswordForEmail(email, {
+    redirectTo: getAdminRedirectUrl(),
+  });
+  if (resetError) {
+    console.error('Could not send Supabase admin password email:', resetError);
+    return error(503, 'Could not send the admin password email. Check Supabase Auth email settings.');
+  }
+  return {
+    status: 200,
+    body: { message: 'If this email is authorized for admin access, a setup email will be sent.' },
+  };
 }
 
 async function authorize(
@@ -405,6 +490,10 @@ async function updateProductSizeOptions(
 
     const sizeLabel = product.line === 'pants' ? 'Waist' : 'Size';
     const sizeSummary = sizeOptions.map((option) => option.label).join(', ');
+    const availableSizeSummary = sizeOptions
+      .filter((option) => option.isAvailable)
+      .map((option) => option.label)
+      .join(', ');
     const detailSpecs = Array.isArray(product.detail_specs)
       ? product.detail_specs.filter(
           (spec): spec is Record<string, unknown> =>
@@ -434,7 +523,13 @@ async function updateProductSizeOptions(
                jsonb_agg(
                  case
                  when paragraph ~* '^Available in size(s)? '
-                   then to_jsonb('Available sizes: ' || $6::text || '.')
+                   or paragraph ~* '^Available sizes:'
+                   then to_jsonb(
+                     case
+                       when $6::text = '' then 'All sizes are currently sold out.'
+                       else 'Available sizes: ' || $6::text || '.'
+                     end
+                   )
                    else to_jsonb(paragraph)
                  end
                  order by ordinal
@@ -451,7 +546,7 @@ async function updateProductSizeOptions(
         JSON.stringify(detailSpecs),
         JSON.stringify(sizeOptions),
         `${sizeLabel} ${sizeSummary}`,
-        sizeSummary,
+        availableSizeSummary,
       ]
     );
     await client.query('commit');
@@ -470,6 +565,76 @@ async function updateProductSizeOptions(
   return { status: 200, body: { message: 'Product size options updated.' } };
 }
 
+async function updateProductStatus(
+  database: NonNullable<ReturnType<typeof getStoreDatabasePool>>,
+  productId: string,
+  body: unknown
+): Promise<AdminApiResult> {
+  if (!isRecord(body) || typeof body.isActive !== 'boolean') {
+    return error(400, 'Choose whether this product should be available in the storefront.');
+  }
+  const { rows } = await database.query<{ is_active: boolean }>(
+    `update public.products
+     set is_active = $2
+     where id = $1
+     returning is_active`,
+    [productId, body.isActive]
+  );
+  if (!rows[0]) return error(404, 'The product was not found.');
+  invalidateServerCatalogCache();
+  return {
+    status: 200,
+    body: { isActive: rows[0].is_active, message: 'Product availability updated.' },
+  };
+}
+
+async function removeAdmin(
+  database: NonNullable<ReturnType<typeof getStoreDatabasePool>>,
+  email: string,
+  currentEmail: string
+): Promise<AdminApiResult> {
+  if (email === currentEmail) {
+    return error(400, 'You cannot remove your own access while signed in.');
+  }
+
+  const client = await database.connect();
+  try {
+    await client.query('begin');
+    await client.query('lock table public.catalog_admins in exclusive mode');
+    const existing = await client.query<{ is_owner: boolean }>(
+      'select is_owner from public.catalog_admins where email = $1',
+      [email]
+    );
+    if (!existing.rows[0]) {
+      await client.query('rollback');
+      return error(404, 'This email does not have admin access.');
+    }
+
+    if (existing.rows[0].is_owner) {
+      const owners = await client.query<{ count: string }>(
+        'select count(*)::text as count from public.catalog_admins where is_owner = true'
+      );
+      if (Number(owners.rows[0]?.count ?? '0') <= 1) {
+        await client.query('rollback');
+        return error(400, 'At least one superuser must remain.');
+      }
+    }
+
+    await client.query('delete from public.catalog_admins where email = $1', [email]);
+    await client.query('commit');
+    return { status: 200, body: { message: 'Admin access removed.' } };
+  } catch (cause) {
+    try {
+      await client.query('rollback');
+    } catch (rollbackError) {
+      console.error('Could not roll back admin removal:', rollbackError);
+    }
+    throw cause;
+  } finally {
+    client.release();
+  }
+}
+
 export async function handleAdminApiRequest(
   method: string,
   requestPath: string,
@@ -479,6 +644,14 @@ export async function handleAdminApiRequest(
   try {
     const url = new URL(requestPath, 'http://localhost');
     const segments = url.pathname.split('/').filter(Boolean).slice(2);
+    if (segments.length === 1 && segments[0] === 'access-link' && method === 'POST') {
+      const email = isRecord(body) ? normalizeAdminEmail(body.email) : null;
+      if (!email) return error(400, 'Enter a valid admin email address.');
+      const database = getStoreDatabasePool();
+      if (!database) return error(503, 'The admin database is not configured.');
+      return await requestAdminAccessLink(database, email);
+    }
+
     const auth = await authorize(authorization);
     if (!auth.ok) return auth.response;
 
@@ -497,6 +670,15 @@ export async function handleAdminApiRequest(
          order by created_at desc, id desc`
       );
       return { status: 200, body: { products: rows } };
+    }
+
+    if (
+      segments.length === 3 &&
+      segments[0] === 'products' &&
+      segments[2] === 'status' &&
+      method === 'PATCH'
+    ) {
+      return await updateProductStatus(database, decodeURIComponent(segments[1]), body);
     }
 
     if (
@@ -565,56 +747,51 @@ export async function handleAdminApiRequest(
     }
 
     if (segments.length === 1 && segments[0] === 'admins' && method === 'POST' && auth.isOwner) {
-      const email =
-        isRecord(body) && typeof body.email === 'string'
-          ? body.email.trim().toLowerCase()
-          : '';
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
-        return error(400, 'Enter a valid admin email address.');
-      }
+      const email = isRecord(body) ? normalizeAdminEmail(body.email) : null;
+      if (!email) return error(400, 'Enter a valid admin email address.');
       const inserted = await database.query(
         `insert into public.catalog_admins (email, added_by, is_owner)
-         values ($1,$2,false)
+         values ($1,$2,true)
          on conflict (email) do nothing
          returning email`,
         [email, auth.email]
       );
       if (inserted.rowCount === 0) {
-        const existing = await database.query<{ is_owner: boolean }>(
-          'select is_owner from public.catalog_admins where email = $1',
-          [email]
-        );
-        return existing.rows[0]?.is_owner
-          ? error(400, 'The owner is already an administrator.')
-          : error(409, 'This email already has admin access.');
+        return error(409, 'This email already has admin access.');
       }
-      return { status: 201, body: { email, message: 'Admin access granted.' } };
+      try {
+        await sendAdminSetupEmail(email);
+      } catch (cause) {
+        try {
+          await database.query(
+            'delete from public.catalog_admins where email = $1 and added_by = $2 and is_owner = true',
+            [email, auth.email]
+          );
+        } catch (rollbackError) {
+          console.error('Could not remove an admin row after email setup failed:', rollbackError);
+        }
+        console.error('Could not complete Supabase setup email for the new admin:', cause);
+        return error(
+          503,
+          'The admin was not added because Supabase could not send the setup email.'
+        );
+      }
+      return {
+        status: 201,
+        body: { email, message: 'Superuser access granted. Supabase sent a password setup email.' },
+      };
     }
 
     if (segments.length === 2 && segments[0] === 'admins' && method === 'DELETE' && auth.isOwner) {
       const email = decodeURIComponent(segments[1]).trim().toLowerCase();
-      const removed = await database.query(
-        'delete from public.catalog_admins where email = $1 and is_owner = false returning email',
-        [email]
-      );
-      if (removed.rowCount === 0) {
-        const existing = await database.query<{ is_owner: boolean }>(
-          'select is_owner from public.catalog_admins where email = $1',
-          [email]
-        );
-        if (existing.rows[0]?.is_owner) {
-          return error(400, 'The database-designated owner cannot be removed.');
-        }
-        return error(404, 'This email does not have admin access.');
-      }
-      return { status: 200, body: { message: 'Admin access removed.' } };
+      return await removeAdmin(database, email, auth.email);
     }
 
     if (
       (segments[0] === 'admins' && !auth.isOwner) ||
       (segments.length === 2 && segments[0] === 'admins')
     ) {
-      return error(403, 'Only the database-designated owner can manage admin access.');
+      return error(403, 'Only a superuser can manage admin access.');
     }
     return error(404, 'Admin API route not found.');
   } catch (cause) {

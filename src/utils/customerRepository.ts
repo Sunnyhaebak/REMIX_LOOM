@@ -72,7 +72,8 @@ function parseOrderConfirmation(value: unknown): OrderConfirmation {
       typeof item.quantity !== 'number' ||
       typeof item.unitPrice !== 'number' ||
       typeof item.lineTotal !== 'number' ||
-      (item.size !== undefined && typeof item.size !== 'string')
+      (item.size !== undefined && typeof item.size !== 'string') ||
+      (item.sizeLabel !== undefined && typeof item.sizeLabel !== 'string')
     ) {
       throw new Error('A saved order contains an invalid item.');
     }
@@ -83,6 +84,7 @@ function parseOrderConfirmation(value: unknown): OrderConfirmation {
       unitPrice: item.unitPrice,
       lineTotal: item.lineTotal,
       ...(typeof item.size === 'string' ? { size: item.size } : {}),
+      ...(typeof item.sizeLabel === 'string' ? { sizeLabel: item.sizeLabel } : {}),
     };
   });
 

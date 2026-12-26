@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ChevronLeft, ChevronRight, Plus, Minus, Check } from 'lucide-react';
 import { Product } from '../data/products';
-import { CurrencyCode, formatMoney, getUnitPrice } from '../utils/storeLogic';
+import {
+  CurrencyCode,
+  formatMoney,
+  getProductSizeLabel,
+  getUnitPrice,
+} from '../utils/storeLogic';
 import { PixelBagIcon, PixelShieldIcon } from './PixelCraftIcons';
 
 interface ProductDetailViewProps {
@@ -322,7 +327,7 @@ export function ProductDetailView({
                 htmlFor="product-size"
                 className="mb-1.5 block text-[14px] font-semibold text-[#1D1D1F]"
               >
-                Choose size / fit
+                Choose {getProductSizeLabel(product).toLocaleLowerCase()}
               </label>
               {product.sizeOptions?.length ? (
                 <>

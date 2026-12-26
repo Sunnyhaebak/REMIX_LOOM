@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
+import { Mail, MessageCircle, Phone } from 'lucide-react';
 import { PRODUCTS, PolicyKey, Product } from './data/products';
+import { STORE_CONTACT } from './data/storeContact';
 import {
   PixelBrandMark,
   PixelInstagramIcon,
@@ -75,15 +77,15 @@ const COMING_SOON_COLLECTIONS: Array<{
     description: 'A one-of-a-kind distressed denim jacket is in the works.',
     images: [
       {
-        src: '/src/assets/images/distressed_denim_jacket_front.jpg',
+        src: '/src/assets/images/distressed_denim_jacket_front_cutout.png',
         alt: 'Distressed denim jacket front view',
       },
       {
-        src: '/src/assets/images/distressed_denim_jacket_back.jpg',
+        src: '/src/assets/images/distressed_denim_jacket_back_cutout.png',
         alt: 'Distressed denim jacket back view',
       },
       {
-        src: '/src/assets/images/distressed_denim_jacket_detail.jpg',
+        src: '/src/assets/images/distressed_denim_jacket_detail_cutout.png',
         alt: 'Distressed denim jacket detail view',
       },
     ],
@@ -119,9 +121,14 @@ const COMING_SOON_COLLECTIONS: Array<{
 
 export default function App() {
   const [catalog, setCatalog] = useState<Product[]>(PRODUCTS);
-  const [activePage, setActivePage] = useState<ActivePage>(() =>
-    window.location.pathname === '/admin' ? 'admin' : 'home'
-  );
+  const [activePage, setActivePage] = useState<ActivePage>(() => {
+    const authReturnType = new URLSearchParams(window.location.hash.slice(1)).get('type');
+    return window.location.pathname === '/admin' ||
+      authReturnType === 'recovery' ||
+      authReturnType === 'invite'
+      ? 'admin'
+      : 'home';
+  });
   const activePageRef = useRef(activePage);
   activePageRef.current = activePage;
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
@@ -131,6 +138,8 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [checkoutStep, setCheckoutStep] = useState<CheckoutStep>('bag');
   const [activePolicy, setActivePolicy] = useState<PolicyKey | null>(null);
+  const [accountEmailPrefill, setAccountEmailPrefill] = useState('');
+  const [showChatbotNotice, setShowChatbotNotice] = useState(false);
   const [isShopLoading, setIsShopLoading] = useState(false);
   const [isProductLoading, setIsProductLoading] = useState(false);
 
@@ -141,6 +150,16 @@ export default function App() {
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [isLoadingAccountData, setIsLoadingAccountData] = useState(Boolean(supabase));
   const [accountError, setAccountError] = useState('');
+
+  useEffect(() => {
+    const authReturnType = new URLSearchParams(window.location.hash.slice(1)).get('type');
+    if (
+      window.location.pathname !== '/admin' &&
+      (authReturnType === 'recovery' || authReturnType === 'invite')
+    ) {
+      window.history.replaceState({}, '', `/admin${window.location.hash}`);
+    }
+  }, []);
 
   useEffect(() => {
     if (!supabase) return;
@@ -439,6 +458,12 @@ export default function App() {
     setDrawerOpen(true);
   };
 
+  const handleOpenAccountFromOrder = (email: string) => {
+    setAccountEmailPrefill(email);
+    setDrawerOpen(false);
+    handleNavigate('shipping-care');
+  };
+
   const handleOrderPlaced = (receipt: OrderConfirmation) => {
     setOrders((prev) => [receipt, ...prev]);
   };
@@ -504,6 +529,7 @@ export default function App() {
         {activePage === 'shipping-care' && (
           <ShippingCareView
             customer={customer}
+            initialEmail={accountEmailPrefill}
             orders={orders}
             isSupabaseConfigured={isSupabaseConfigured}
             isLoadingAccountData={isLoadingAccountData}
@@ -521,7 +547,6 @@ export default function App() {
           <AdminView
             supabaseClient={supabase}
             onBack={() => handleNavigate('home')}
-            onCreateAccount={() => handleNavigate('shipping-care')}
             onCatalogChanged={async () => {
               const items = await fetchStoreCatalog();
               setCatalog(items);
@@ -704,68 +729,120 @@ export default function App() {
         )}
       </main>
 
-      {/* Footer with Required Legal & Policy Links */}
+      {/* Footer with Legal, Social, and Contact Links */}
       <footer className="liquid-glass border-t border-white/65 mt-8">
-        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 py-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-          <div>
-            <p className="font-display text-xl font-semibold tracking-[-0.02em] text-[#1D1D1F]">
-              MEIN <span className="font-pixel">CRAFTR</span>
-            </p>
-            <p className="mt-1 text-[14px] text-[#6E6E73]">
-              100% Prepaid · Insured Tracked Shipping · 7-Day Easy Returns
-            </p>
+        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-7">
+          <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+            <div>
+              <p className="font-display text-xl font-semibold tracking-[-0.02em] text-[#1D1D1F]">
+                MEIN <span className="font-pixel">CRAFTR</span>
+              </p>
+              <p className="mt-1 text-[14px] text-[#6E6E73]">
+                100% Prepaid · Insured Tracked Shipping · 7-Day Easy Returns
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-[13.5px] font-medium text-[#1D1D1F]">
+              <button
+                type="button"
+                onClick={() => setActivePolicy('shipping')}
+                className="min-h-[44px] px-3.5 rounded-full solid-surface-btn whitespace-nowrap cursor-pointer"
+              >
+                Shipping Policy
+              </button>
+              <button
+                type="button"
+                onClick={() => setActivePolicy('returns')}
+                className="min-h-[44px] px-3.5 rounded-full solid-surface-btn whitespace-nowrap cursor-pointer"
+              >
+                Return &amp; Refund Policy
+              </button>
+              <button
+                type="button"
+                onClick={() => setActivePolicy('privacy')}
+                className="min-h-[44px] px-3.5 rounded-full solid-surface-btn whitespace-nowrap cursor-pointer"
+              >
+                Privacy Policy
+              </button>
+              <button
+                type="button"
+                onClick={() => setActivePolicy('terms')}
+                className="min-h-[44px] px-3.5 rounded-full solid-surface-btn whitespace-nowrap cursor-pointer"
+              >
+                Terms of Service
+              </button>
+              <a
+                href="https://instagram.com/meincraftr"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="MEIN CRAFTR on Instagram"
+                className="min-h-[44px] px-3.5 rounded-full solid-surface-btn whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <PixelInstagramIcon className="w-4 h-4 shrink-0" />
+                <span>Instagram</span>
+              </a>
+              <a
+                href="https://x.com/meincraftr"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="MEIN CRAFTR on Twitter"
+                className="min-h-[44px] px-3.5 rounded-full solid-surface-btn whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <PixelTwitterIcon className="w-4 h-4 shrink-0" />
+                <span>Twitter</span>
+              </a>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-[13.5px] font-medium text-[#1D1D1F]">
-            <button
-              type="button"
-              onClick={() => setActivePolicy('shipping')}
-              className="min-h-[44px] px-3.5 rounded-full solid-surface-btn whitespace-nowrap cursor-pointer"
-            >
-              Shipping Policy
-            </button>
-            <button
-              type="button"
-              onClick={() => setActivePolicy('returns')}
-              className="min-h-[44px] px-3.5 rounded-full solid-surface-btn whitespace-nowrap cursor-pointer"
-            >
-              Return &amp; Refund Policy
-            </button>
-            <button
-              type="button"
-              onClick={() => setActivePolicy('privacy')}
-              className="min-h-[44px] px-3.5 rounded-full solid-surface-btn whitespace-nowrap cursor-pointer"
-            >
-              Privacy Policy
-            </button>
-            <button
-              type="button"
-              onClick={() => setActivePolicy('terms')}
-              className="min-h-[44px] px-3.5 rounded-full solid-surface-btn whitespace-nowrap cursor-pointer"
-            >
-              Terms of Service
-            </button>
+          <section
+            aria-label="Contact us"
+            className="grid grid-cols-1 gap-3 rounded-2xl border border-white/70 bg-white/20 p-4 sm:grid-cols-2 lg:grid-cols-4"
+          >
+            <div className="sm:col-span-2 lg:col-span-1">
+              <h2 className="font-display text-lg font-semibold text-[#1D1D1F]">Contact us</h2>
+              <p className="text-sm text-[#57534E]">We’re happy to help with your order.</p>
+            </div>
             <a
-              href="https://instagram.com/meincraftr"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="MEIN CRAFTR on Instagram"
-              className="min-h-[44px] px-3.5 rounded-full solid-surface-btn whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer"
+              href={`mailto:${STORE_CONTACT.email}`}
+              className="min-h-11 inline-flex items-center gap-2 text-sm font-medium text-[#1D1D1F] underline underline-offset-4"
             >
-              <PixelInstagramIcon className="w-4 h-4 shrink-0" />
-              <span>Instagram</span>
+              <Mail className="h-4 w-4" aria-hidden="true" />
+              {STORE_CONTACT.email}
             </a>
-            <a
-              href="https://x.com/meincraftr"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="MEIN CRAFTR on Twitter"
-              className="min-h-[44px] px-3.5 rounded-full solid-surface-btn whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <PixelTwitterIcon className="w-4 h-4 shrink-0" />
-              <span>Twitter</span>
-            </a>
-          </div>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm font-medium">
+              <a
+                href={`tel:${STORE_CONTACT.phoneNumber}`}
+                className="inline-flex items-center gap-2 text-[#1D1D1F] underline underline-offset-4"
+              >
+                <Phone className="h-4 w-4" aria-hidden="true" />
+                Call {STORE_CONTACT.phoneDisplay}
+              </a>
+              <a
+                href={`https://wa.me/${STORE_CONTACT.whatsappNumber}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[#1D1D1F] underline underline-offset-4"
+              >
+                WhatsApp
+              </a>
+            </div>
+            <div>
+              <button
+                type="button"
+                onClick={() => setShowChatbotNotice((visible) => !visible)}
+                aria-expanded={showChatbotNotice}
+                className="min-h-11 inline-flex items-center gap-2 rounded-full solid-surface-btn px-4 text-sm font-semibold text-[#1D1D1F]"
+              >
+                <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                Chat with us
+              </button>
+              {showChatbotNotice && (
+                <p role="status" className="mt-1 text-xs text-[#57534E]">
+                  Chatbot coming soon. Email or call us for help today.
+                </p>
+              )}
+            </div>
+          </section>
         </div>
       </footer>
 
@@ -785,6 +862,8 @@ export default function App() {
         onUpdateQty={handleUpdateQty}
         onClearCart={() => setCart([])}
         onOrderPlaced={handleOrderPlaced}
+        onOpenAccount={handleOpenAccountFromOrder}
+        accountsEnabled={isSupabaseConfigured}
         onClose={() => setDrawerOpen(false)}
       />
 

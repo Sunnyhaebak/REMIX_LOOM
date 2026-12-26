@@ -55,6 +55,7 @@ export interface OrderConfirmation {
     unitPrice: number;
     lineTotal: number;
     size?: string;
+    sizeLabel?: string;
   }>;
   subtotal: number;
   shippingCost: number;
@@ -84,6 +85,10 @@ export function getUnitPrice(product: Product, currency: CurrencyCode): number {
     default:
       return product.priceUsd;
   }
+}
+
+export function getProductSizeLabel(product: Product): 'Waist' | 'Size' {
+  return product.line === 'pants' ? 'Waist' : 'Size';
 }
 
 function roundMoney(amount: number): number {
@@ -284,7 +289,9 @@ export function buildOrderConfirmation(params: {
         quantity: item.quantity,
         unitPrice,
         lineTotal: unitPrice * item.quantity,
-        ...(item.size ? { size: item.size } : {}),
+        ...(item.size
+          ? { size: item.size, sizeLabel: getProductSizeLabel(product) }
+          : {}),
       };
     })
     .filter((entry): entry is NonNullable<typeof entry> => entry !== null);

@@ -29,7 +29,7 @@ export function ComingSoonCollectionCard({
                   src={image.src}
                   alt={image.alt}
                   loading="lazy"
-                  className="h-full w-full object-cover"
+                  className="h-full w-full object-cover mix-blend-multiply"
                 />
               </div>
             ))}

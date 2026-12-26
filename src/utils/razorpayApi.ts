@@ -81,7 +81,8 @@ function isOrderConfirmation(value: unknown): value is OrderConfirmation {
       Number.isInteger(item.quantity) &&
       typeof item.unitPrice === 'number' &&
       typeof item.lineTotal === 'number' &&
-      (item.size === undefined || typeof item.size === 'string')
+      (item.size === undefined || typeof item.size === 'string') &&
+      (item.sizeLabel === undefined || typeof item.sizeLabel === 'string')
     ) &&
     typeof value.subtotal === 'number' &&
     typeof value.shippingCost === 'number' &&

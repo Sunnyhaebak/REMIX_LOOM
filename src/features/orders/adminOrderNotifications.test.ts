@@ -15,7 +15,8 @@ test('paid-order email includes purchase details and escapes untrusted HTML', ()
         quantity: 2,
         unitPrice: 3200,
         lineTotal: 6400,
-        size: 'M',
+        size: '32',
+        sizeLabel: 'Waist',
       },
     ],
     subtotal: 6400,
@@ -40,9 +41,9 @@ test('paid-order email includes purchase details and escapes untrusted HTML', ()
   assert.equal(email.subject, 'New paid order LR-TEST-1');
   assert.match(email.text, /6,400/);
   assert.match(email.text, /buyer@example.com/);
-  assert.match(email.text, /M × 2/);
+  assert.match(email.text, /Waist 32 × 2/);
   assert.doesNotMatch(email.html, /<script>|<img|<b>/);
   assert.match(email.html, /&lt;script&gt;/);
   assert.match(email.html, /&lt;strong&gt;Buyer&lt;\/strong&gt;/);
-  assert.match(email.html, /M × 2/);
+  assert.match(email.html, /Waist 32 × 2/);
 });

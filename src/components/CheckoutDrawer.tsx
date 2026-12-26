@@ -128,6 +128,8 @@ interface CheckoutDrawerProps {
   onClearCart: () => void;
   onOrderPlaced?: (order: OrderConfirmation) => void;
   accessToken: string | null;
+  onOpenAccount: (email: string) => void;
+  accountsEnabled: boolean;
   onClose: () => void;
 }
 
@@ -170,6 +172,8 @@ export function CheckoutDrawer({
   onClearCart,
   onOrderPlaced,
   accessToken,
+  onOpenAccount,
+  accountsEnabled,
   onClose,
 }: CheckoutDrawerProps) {
   const [address, setAddress] = useState<ShippingAddress>(EMPTY_ADDRESS);
@@ -521,7 +525,7 @@ export function CheckoutDrawer({
                             </p>
                             {item.size && (
                               <p className="text-sm font-medium text-[#1D1D1F]">
-                                Size / fit: {item.size}
+                                {product.line === 'pants' ? 'Waist' : 'Size'}: {item.size}
                               </p>
                             )}
                             <p className="text-[14px] text-[#57534E] tabular-nums">
@@ -937,7 +941,7 @@ export function CheckoutDrawer({
                     className="flex justify-between text-[16px] text-[#1D1D1F]"
                   >
                     <span>
-                      {item.name}{item.size ? ` · ${item.size}` : ''} × {item.quantity}
+                      {item.name}{item.size ? ` · ${item.sizeLabel ?? 'Size'} ${item.size}` : ''} × {item.quantity}
                     </span>
                     <span className="font-medium tabular-nums">
                       {formatMoney(item.lineTotal, confirmation.currency)}
@@ -963,6 +967,24 @@ export function CheckoutDrawer({
               <p className="text-[14px] text-[#57534E]">
                 Gateway: {confirmation.gatewayLabel}
               </p>
+
+              {!accessToken && accountsEnabled && (
+                <div className="rounded-xl border border-white/65 bg-white/15 p-4 space-y-2">
+                  <p className="font-semibold text-[#1D1D1F]">
+                    Keep your order history together
+                  </p>
+                  <p className="text-sm text-[#57534E]">
+                    This guest order is saved. Sign in with {confirmation.address.email} to view it and manage delivery details for future orders.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => onOpenAccount(confirmation.address.email)}
+                    className="min-h-11 rounded-full liquid-glass-btn px-4 text-sm font-semibold text-[#1D1D1F]"
+                  >
+                    Sign in or create an account
+                  </button>
+                </div>
+              )}
 
               <button
                 type="button"

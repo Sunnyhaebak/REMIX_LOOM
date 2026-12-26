@@ -16,7 +16,6 @@ import {
 interface AdminViewProps {
   supabaseClient: SupabaseClient | null;
   onBack: () => void;
-  onCreateAccount: () => void;
   onCatalogChanged: () => Promise<Product[]>;
 }
 
@@ -109,16 +108,20 @@ function readImage(file: File, index: number, productName: string): Promise<Admi
   });
 }
 
+function hasAdminSetupHash(): boolean {
+  const type = new URLSearchParams(window.location.hash.slice(1)).get('type');
+  return type === 'recovery' || type === 'invite';
+}
+
 export function AdminView({
   supabaseClient,
   onBack,
-  onCreateAccount,
   onCatalogChanged,
 }: AdminViewProps) {
   const [session, setSession] = useState<Session | null>(null);
   const [sessionLoading, setSessionLoading] = useState(Boolean(supabaseClient));
   const [authLoading, setAuthLoading] = useState(false);
-  const [recoveryMode, setRecoveryMode] = useState(false);
+  const [recoveryMode, setRecoveryMode] = useState(hasAdminSetupHash);
   const [emailInput, setEmailInput] = useState('');
   const [password, setPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -133,6 +136,7 @@ export function AdminView({
   >({});
   const [newSizeLabels, setNewSizeLabels] = useState<Record<string, string>>({});
   const [savingSizeId, setSavingSizeId] = useState<string | null>(null);
+  const [savingProductStatusId, setSavingProductStatusId] = useState<string | null>(null);
   const [orders, setOrders] = useState<AdminPurchase[]>([]);
   const [refreshingOrders, setRefreshingOrders] = useState(false);
   const [retryingOrderId, setRetryingOrderId] = useState<string | null>(null);
@@ -271,15 +275,25 @@ export function AdminView({
     if (!supabaseClient) return;
     setAuthError('');
     setAuthMessage('');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailInput.trim())) {
+      setAuthError('Enter the authorized admin email address first.');
+      return;
+    }
     setAuthLoading(true);
     try {
-      const { error } = await supabaseClient.auth.resetPasswordForEmail(emailInput.trim(), {
-        redirectTo: `${window.location.origin}/admin`,
+      const response = await fetch('/api/admin/access-link', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: emailInput.trim() }),
       });
-      if (error) throw error;
-      setAuthMessage('If this email has an account, a password reset link has been sent.');
+      const result = (await response.json()) as { error?: string; message?: string };
+      if (!response.ok) throw new Error(result.error || 'Could not send the admin setup email.');
+      setAuthMessage(
+        result.message ||
+          'If this email is authorized for admin access, a setup email will be sent.'
+      );
     } catch (error) {
-      setAuthError(error instanceof Error ? error.message : 'Could not send a password reset link.');
+      setAuthError(error instanceof Error ? error.message : 'Could not send the admin setup email.');
     } finally {
       setAuthLoading(false);
     }
@@ -302,6 +316,7 @@ export function AdminView({
     try {
       const { error } = await supabaseClient.auth.updateUser({ password: newPassword });
       if (error) throw error;
+      window.history.replaceState({}, '', '/admin');
       setRecoveryMode(false);
       setPassword('');
       setNewPassword('');
@@ -373,6 +388,32 @@ export function AdminView({
       setAdminError(error instanceof Error ? error.message : 'Could not update product sizes.');
     } finally {
       setSavingSizeId(null);
+    }
+  };
+
+  const handleUpdateProductStatus = async (product: AdminProduct) => {
+    if (!session) return;
+    setAdminError('');
+    setAdminMessage('');
+    setSavingProductStatusId(product.id);
+    try {
+      await adminRequest(
+        session,
+        `/api/admin/products/${encodeURIComponent(product.id)}/status`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ isActive: !product.is_active }),
+        }
+      );
+      await reloadAdminData(session);
+      await onCatalogChanged();
+      setAdminMessage(
+        `${product.name} is now ${product.is_active ? 'hidden' : 'available'} in the storefront.`
+      );
+    } catch (error) {
+      setAdminError(error instanceof Error ? error.message : 'Could not update product availability.');
+    } finally {
+      setSavingProductStatusId(null);
     }
   };
 
@@ -485,17 +526,21 @@ export function AdminView({
     setAdminMessage('');
     setIsSavingAdmin(true);
     try {
-      await adminRequest(session, '/api/admin/admins', {
-        method: 'POST',
-        body: JSON.stringify({ email: newAdminEmail }),
-      });
+      const invited = await adminRequest<{ email: string; message: string }>(
+        session,
+        '/api/admin/admins',
+        {
+          method: 'POST',
+          body: JSON.stringify({ email: newAdminEmail }),
+        }
+      );
       const result = await adminRequest<{ admins: CatalogAdmin[] }>(
         session,
         '/api/admin/admins'
       );
       setAdmins(result.admins);
       setNewAdminEmail('');
-      setAdminMessage('Admin access added. They can set a password using Forgot password after creating a verified account.');
+      setAdminMessage(invited.message);
     } catch (error) {
       setAdminError(error instanceof Error ? error.message : 'Could not add this admin.');
     } finally {
@@ -583,7 +628,7 @@ export function AdminView({
             <h2 className="font-display text-2xl font-medium">Admin sign in</h2>
           </div>
           <p className="text-[15px] text-[#57534E]">
-            Only the primary owner and explicitly approved, verified admin accounts can enter.
+            Only email addresses listed in the admin database can enter. First-time admins can set a password using the Supabase email link.
           </p>
           <label className="block text-sm font-medium">
             Email
@@ -601,15 +646,12 @@ export function AdminView({
               {authLoading ? 'Signing in…' : 'Sign in'}
             </button>
             <button type="button" onClick={() => void handlePasswordReset()} disabled={authLoading || !supabaseClient} className="min-h-12 px-4 text-sm font-medium underline underline-offset-4 disabled:opacity-50">
-              Forgot password?
+              Send password setup link
             </button>
           </div>
           <p className="text-xs leading-relaxed text-[#6E6E73]">
-            First time here? Create and verify an account with the store’s email sign-in, then use Forgot password to set your admin password.
+            Enter the authorized admin email above. Supabase sends a setup or reset link only when that email is registered for admin access.
           </p>
-          <button type="button" onClick={onCreateAccount} className="text-sm font-semibold underline underline-offset-4">
-            Create or verify an account
-          </button>
         </form>
       ) : (
         <div className="space-y-8">
@@ -619,7 +661,7 @@ export function AdminView({
             </p>
             <span className="inline-flex items-center gap-2 text-sm font-semibold text-emerald-800">
               <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-              {adminInfo.isOwner ? 'Primary owner' : 'Catalog admin'}
+              {adminInfo.isOwner ? 'Superuser' : 'Catalog admin'}
             </span>
           </div>
 
@@ -669,7 +711,7 @@ export function AdminView({
                     <ul className="my-3 space-y-1 border-y border-[#1D1D1F]/10 py-3 text-sm text-[#57534E]">
                       {order.order_data.items.map((item) => (
                         <li key={`${item.productId}:${item.size ?? ''}`} className="flex justify-between gap-3">
-                          <span>{item.name}{item.size ? ` · ${item.size}` : ''} × {item.quantity}</span>
+                          <span>{item.name}{item.size ? ` · ${item.sizeLabel ?? 'Size'} ${item.size}` : ''} × {item.quantity}</span>
                           <span className="shrink-0 tabular-nums">
                             {formatMoney(item.lineTotal, order.currency)}
                           </span>
@@ -754,8 +796,8 @@ export function AdminView({
                 <input required maxLength={120} value={material} onChange={(event) => setMaterial(event.target.value)} placeholder="e.g. Cotton denim" className="mt-1.5 min-h-12 w-full rounded-xl border border-white/70 bg-white/55 px-4" />
               </label>
               <label className="text-sm font-medium sm:col-span-2">
-                Size / fit options (comma- or line-separated)
-                <textarea required maxLength={1000} rows={2} value={sizesInput} onChange={(event) => setSizesInput(event.target.value)} placeholder="e.g. S, M, L or Adjustable Waist 30–36" className="mt-1.5 w-full rounded-xl border border-white/70 bg-white/55 px-4 py-3" />
+                {category === 'pants' ? 'Waist sizes' : 'Sizes'} (comma- or line-separated)
+                <textarea required maxLength={1000} rows={2} value={sizesInput} onChange={(event) => setSizesInput(event.target.value)} placeholder={category === 'pants' ? 'e.g. 30, 31, 32, 33, 34, 35, 36' : 'e.g. S, M, L'} className="mt-1.5 w-full rounded-xl border border-white/70 bg-white/55 px-4 py-3" />
               </label>
               <label className="text-sm font-medium">
                 Colour
@@ -807,18 +849,18 @@ export function AdminView({
           {adminInfo.isOwner && (
             <section className="liquid-glass-card rounded-3xl p-5 sm:p-8">
               <h2 className="font-display text-2xl font-medium">Admin access</h2>
-              <p className="mt-1 text-sm text-[#6E6E73]">Only the primary owner can authorize or remove catalog admins.</p>
+              <p className="mt-1 text-sm text-[#6E6E73]">Added admins receive superuser access. A superuser can remove another, but at least one must remain.</p>
               <form onSubmit={(event) => void handleAddAdmin(event)} className="mt-5 flex flex-col gap-3 sm:flex-row">
                 <input required type="email" value={newAdminEmail} onChange={(event) => setNewAdminEmail(event.target.value)} placeholder="admin@example.com" className="min-h-12 flex-1 rounded-xl border border-white/70 bg-white/55 px-4" />
                 <button type="submit" disabled={isSavingAdmin} className="min-h-12 rounded-full liquid-glass-btn px-5 font-semibold disabled:opacity-50">
-                  {isSavingAdmin ? 'Adding…' : 'Add admin'}
+                  {isSavingAdmin ? 'Adding…' : 'Add superuser'}
                 </button>
               </form>
               <ul className="mt-5 divide-y divide-[#1D1D1F]/10">
                 {admins.map((admin) => (
                   <li key={admin.email} className="flex items-center justify-between gap-3 py-3">
-                    <span className="text-sm font-medium">{admin.email}{admin.isOwner ? ' · Owner' : ''}</span>
-                    {!admin.isOwner && (
+                    <span className="text-sm font-medium">{admin.email}{admin.isOwner ? ' · Superuser' : ''}</span>
+                    {admin.email.toLowerCase() !== adminInfo.email.toLowerCase() && (
                       <button type="button" onClick={() => void handleRemoveAdmin(admin.email)} aria-label={`Remove admin ${admin.email}`} className="min-h-10 min-w-10 inline-flex items-center justify-center rounded-full hover:bg-white/50">
                         <Trash2 className="h-4 w-4" aria-hidden="true" />
                       </button>
@@ -847,6 +889,18 @@ export function AdminView({
                   <div className="text-right text-xs tabular-nums text-[#57534E]">
                     <p>${Number(product.price_usd).toFixed(2)} · ₹{Number(product.price_inr).toLocaleString('en-IN')} · €{Number(product.price_eur).toFixed(2)}</p>
                     <p>{product.is_active ? 'Live' : 'Hidden'}</p>
+                    <button
+                      type="button"
+                      onClick={() => void handleUpdateProductStatus(product)}
+                      disabled={savingProductStatusId === product.id}
+                      className="mt-1 min-h-9 rounded-full border border-[#1D1D1F]/20 px-3 font-semibold disabled:opacity-50"
+                    >
+                      {savingProductStatusId === product.id
+                        ? 'Saving…'
+                        : product.is_active
+                          ? 'Hide product'
+                          : 'Make available'}
+                    </button>
                   </div>
                   {product.is_apparel && (
                     <div className="w-full space-y-3 border-t border-[#1D1D1F]/10 pt-3">
@@ -854,7 +908,7 @@ export function AdminView({
                         {(productSizeOptions[product.id] ?? []).map((option, index) => (
                           <div key={`${product.id}-size-${index}`} className="flex flex-wrap items-center gap-2">
                             <input
-                              aria-label={`Size option ${index + 1}`}
+                              aria-label={`${product.line === 'pants' ? 'Waist' : 'Size'} option ${index + 1}`}
                               maxLength={80}
                               value={option.label}
                               onChange={(event) =>
@@ -910,7 +964,7 @@ export function AdminView({
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         <input
-                          aria-label={`Add size option for ${product.name}`}
+                          aria-label={`Add ${product.line === 'pants' ? 'waist' : 'size'} option for ${product.name}`}
                           maxLength={80}
                           value={newSizeLabels[product.id] ?? ''}
                           onChange={(event) =>
@@ -925,7 +979,7 @@ export function AdminView({
                               handleAddSizeOption(product);
                             }
                           }}
-                          placeholder="Add a size / fit"
+                          placeholder={product.line === 'pants' ? 'Add waist size' : 'Add size'}
                           className="min-h-10 min-w-[160px] flex-1 rounded-xl border border-white/70 bg-white/55 px-3 text-sm text-[#1D1D1F]"
                         />
                         <button
