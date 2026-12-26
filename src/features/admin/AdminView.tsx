@@ -72,6 +72,16 @@ interface AdminProductImage {
   altText: string;
 }
 
+async function readJsonSafely<T>(response: Response): Promise<{ error?: string; message?: string } & Partial<T>> {
+  const text = await response.text();
+  if (!text) return {};
+  try {
+    return JSON.parse(text) as { error?: string; message?: string } & Partial<T>;
+  } catch {
+    return {};
+  }
+}
+
 async function adminRequest<T>(
   session: Session,
   path: string,
@@ -85,13 +95,11 @@ async function adminRequest<T>(
       ...init.headers,
     },
   });
-  const payload = (await response.json().catch(() => ({}))) as {
-    error?: string;
-  } & T;
+  const payload = await readJsonSafely<T>(response);
   if (!response.ok) {
-    throw new Error(payload.error || `Admin request failed (${response.status}).`);
+    throw new Error(payload.error || `Admin request failed (HTTP ${response.status}).`);
   }
-  return payload;
+  return payload as T;
 }
 
 const MAX_IMAGE_DIMENSION = 1400;
@@ -363,8 +371,12 @@ export function AdminView({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: emailInput.trim() }),
       });
-      const result = (await response.json()) as { error?: string; message?: string };
-      if (!response.ok) throw new Error(result.error || 'Could not send the admin setup email.');
+      const result = await readJsonSafely(response);
+      if (!response.ok) {
+        throw new Error(
+          result.error || `Could not send the admin setup email (HTTP ${response.status}).`
+        );
+      }
       setAuthMessage(
         result.message ||
           'If this email is authorized for admin access, a setup email will be sent.'
