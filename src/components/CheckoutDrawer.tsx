@@ -124,7 +124,7 @@ interface CheckoutDrawerProps {
   onSaveAddress: (label: AddressTag, address: ShippingAddress) => Promise<void>;
   onChangeCurrency: (currency: CurrencyCode) => void;
   onStepChange: (step: CheckoutStep) => void;
-  onUpdateQty: (productId: string, qty: number) => void;
+  onUpdateQty: (productId: string, qty: number, size?: string) => void;
   onClearCart: () => void;
   onOrderPlaced?: (order: OrderConfirmation) => void;
   accessToken: string | null;
@@ -506,7 +506,7 @@ export function CheckoutDrawer({
                       const unitPrice = getUnitPrice(product, currency);
                       return (
                         <li
-                          key={item.productId}
+                          key={`${item.productId}:${item.size ?? ''}`}
                           className="liquid-glass-card rounded-2xl p-4 flex gap-4 items-center"
                         >
                           <img
@@ -519,6 +519,11 @@ export function CheckoutDrawer({
                             <p className="font-display text-[17px] font-medium text-[#1D1D1F] truncate">
                               {product.name}
                             </p>
+                            {item.size && (
+                              <p className="text-sm font-medium text-[#1D1D1F]">
+                                Size / fit: {item.size}
+                              </p>
+                            )}
                             <p className="text-[14px] text-[#57534E] tabular-nums">
                               {formatMoney(unitPrice, currency)} each ·{' '}
                               {product.cardMeta ?? `${product.dimensions.widthCm} × ${product.dimensions.heightCm} cm`}
@@ -529,7 +534,7 @@ export function CheckoutDrawer({
                                   type="button"
                                   aria-label={`Decrease quantity of ${product.name}`}
                                   onClick={() =>
-                                    onUpdateQty(item.productId, item.quantity - 1)
+                                    onUpdateQty(item.productId, item.quantity - 1, item.size)
                                   }
                                   className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center text-[#1D1D1F] hover:bg-white/25 rounded-full cursor-pointer"
                                 >
@@ -542,7 +547,7 @@ export function CheckoutDrawer({
                                   type="button"
                                   aria-label={`Increase quantity of ${product.name}`}
                                   onClick={() =>
-                                    onUpdateQty(item.productId, item.quantity + 1)
+                                    onUpdateQty(item.productId, item.quantity + 1, item.size)
                                   }
                                   className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center text-[#1D1D1F] cursor-pointer"
                                 >
@@ -553,7 +558,7 @@ export function CheckoutDrawer({
                               <button
                                 type="button"
                                 aria-label={`Remove ${product.name}`}
-                                onClick={() => onUpdateQty(item.productId, 0)}
+                                onClick={() => onUpdateQty(item.productId, 0, item.size)}
                                 className="min-h-[40px] px-2.5 inline-flex items-center gap-1 text-[14px] text-[#57534E] hover:text-[#1D1D1F] cursor-pointer"
                               >
                                 <Trash2 className="w-4 h-4" aria-hidden="true" />
@@ -928,11 +933,11 @@ export function CheckoutDrawer({
               <div className="border-t border-b border-[#E7E2D8] py-4 space-y-2">
                 {confirmation.items.map((item) => (
                   <div
-                    key={item.productId}
+                    key={`${item.productId}:${item.size ?? ''}`}
                     className="flex justify-between text-[16px] text-[#1D1D1F]"
                   >
                     <span>
-                      {item.name} × {item.quantity}
+                      {item.name}{item.size ? ` · ${item.size}` : ''} × {item.quantity}
                     </span>
                     <span className="font-medium tabular-nums">
                       {formatMoney(item.lineTotal, confirmation.currency)}

@@ -418,20 +418,20 @@ export default function App() {
     if (error) setAccountError(`Could not sign out: ${error.message}`);
   };
 
-  const handleAddToBag = (product: Product, quantity = 1) => {
-    setCart((prev) => addToCart(prev, product.id, quantity));
+  const handleAddToBag = (product: Product, quantity = 1, size?: string) => {
+    setCart((prev) => addToCart(prev, product.id, quantity, size));
     setCheckoutStep('bag');
     setDrawerOpen(true);
   };
 
-  const handleBuyNow = (product: Product, quantity = 1) => {
-    setCart((prev) => addToCart(prev, product.id, quantity));
+  const handleBuyNow = (product: Product, quantity = 1, size?: string) => {
+    setCart((prev) => addToCart(prev, product.id, quantity, size));
     setCheckoutStep(savedAddresses.length > 0 ? 'payment' : 'address');
     setDrawerOpen(true);
   };
 
-  const handleUpdateQty = (productId: string, qty: number) => {
-    setCart((prev) => updateCartQuantity(prev, productId, qty));
+  const handleUpdateQty = (productId: string, qty: number, size?: string) => {
+    setCart((prev) => updateCartQuantity(prev, productId, qty, size));
   };
 
   const handleOpenBag = () => {

@@ -4,6 +4,7 @@ import {
   type ProductDetailSpec,
   type ProductDimensions,
   type ProductLine,
+  ProductSizeOption,
 } from '../data/products.js';
 import { getStoreDatabasePool } from './storeDatabase.js';
 import { filterCatalogProducts } from './storeLogic.js';
@@ -30,6 +31,7 @@ interface DbProductRow {
   care_note: string;
   dimensions: unknown;
   detail_specs: unknown;
+  size_options: unknown;
   badge_text: string | null;
   is_pixel_edition: boolean;
   pixel_prefix: string | null;
@@ -43,6 +45,25 @@ interface DbProductRow {
 const CACHE_TTL_MS = 60_000;
 const FALLBACK_CATALOG = filterCatalogProducts(PRODUCTS, 'all');
 let cachedCatalog: { expiresAt: number; items: Product[] } | null = null;
+
+function parseSizeOptions(value: unknown): ProductSizeOption[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const options: ProductSizeOption[] = [];
+  const labels = new Set<string>();
+  for (const item of value) {
+    if (typeof item !== 'object' || item === null) return undefined;
+    const option = item as Record<string, unknown>;
+    if (typeof option.label !== 'string' || typeof option.isAvailable !== 'boolean') {
+      return undefined;
+    }
+    const label = option.label.trim();
+    const key = label.toLocaleLowerCase();
+    if (!label || labels.has(key)) return undefined;
+    labels.add(key);
+    options.push({ label, isAvailable: option.isAvailable });
+  }
+  return options;
+}
 
 export function invalidateServerCatalogCache(): void {
   cachedCatalog = null;
@@ -63,7 +84,7 @@ export async function getServerCatalog(): Promise<Product[]> {
          p.id, p.slug, p.name, p.line, p.line_label, p.short_spec, p.card_meta,
          p.description, p.full_description, p.price_usd, p.price_inr, p.price_eur,
          p.color_name, p.swatch_hex, p.material_spec, p.closure, p.pocket_spec,
-         p.weight_grams, p.care_note, p.dimensions, p.detail_specs,
+         p.weight_grams, p.care_note, p.dimensions, p.detail_specs, p.size_options,
          p.badge_text, p.is_pixel_edition, p.pixel_prefix, p.normal_title, p.is_apparel,
          (
            select ma.public_url
@@ -133,6 +154,7 @@ export async function getServerCatalog(): Promise<Product[]> {
         detailSpecs: Array.isArray(row.detail_specs)
           ? (row.detail_specs as ProductDetailSpec[])
           : undefined,
+        sizeOptions: parseSizeOptions(row.size_options),
         image: row.lifestyle_url ?? fallback?.image ?? cutoutImage,
         cutoutImage,
         insideCutoutImage: row.secondary_url ?? fallback?.insideCutoutImage ?? cutoutImage,

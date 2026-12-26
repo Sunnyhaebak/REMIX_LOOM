@@ -37,6 +37,28 @@ test('cart operations add, increment, and remove items cleanly', () => {
   assert.equal(cart[0].productId, 'quiet-morning-canvas');
 });
 
+test('cart treats each apparel size as a separate line and updates the matching option', () => {
+  let cart: CartItem[] = [];
+  cart = addToCart(cart, 'wrap-trousers-chocolate', 1, '30–32');
+  cart = addToCart(cart, 'wrap-trousers-chocolate', 1, '34–36');
+  cart = addToCart(cart, 'wrap-trousers-chocolate', 2, '30–32');
+
+  assert.deepEqual(cart, [
+    { productId: 'wrap-trousers-chocolate', quantity: 3, size: '30–32' },
+    { productId: 'wrap-trousers-chocolate', quantity: 1, size: '34–36' },
+  ]);
+
+  cart = updateCartQuantity(cart, 'wrap-trousers-chocolate', 1, '30–32');
+  assert.deepEqual(cart, [
+    { productId: 'wrap-trousers-chocolate', quantity: 1, size: '30–32' },
+    { productId: 'wrap-trousers-chocolate', quantity: 1, size: '34–36' },
+  ]);
+  cart = updateCartQuantity(cart, 'wrap-trousers-chocolate', 0, '34–36');
+  assert.deepEqual(cart, [
+    { productId: 'wrap-trousers-chocolate', quantity: 1, size: '30–32' },
+  ]);
+});
+
 test('multi-currency totals compute shipping thresholds accurately', () => {
   const singleCanvas: CartItem[] = [{ productId: 'quiet-morning-canvas', quantity: 1 }];
   const usdSingle = calculateTotals(singleCanvas, 'USD');
@@ -118,6 +140,32 @@ test('buildOrderConfirmation creates deterministic prepaid receipt', () => {
   assert.equal(receipt.total, 76);
   assert.equal(receipt.items[0].name, 'Zia Microsuede Tote — Stone Grey');
   assert.equal(receipt.gatewayLabel, 'Razorpay Secure Checkout');
+});
+
+test('buildOrderConfirmation preserves the selected apparel size', () => {
+  const receipt = buildOrderConfirmation({
+    cart: [
+      {
+        productId: 'wrap-trousers-chocolate',
+        quantity: 1,
+        size: 'Adjustable Wrap Closure (30–36)',
+      },
+    ],
+    currency: 'INR',
+    address: {
+      fullName: 'Test Customer',
+      email: 'test@example.com',
+      phone: '+919876543210',
+      street: '1 Test Street',
+      city: 'Bengaluru',
+      postalCode: '560001',
+      country: 'India',
+    },
+    paymentMethod: 'razorpay',
+    seed: 2049,
+  });
+
+  assert.equal(receipt.items[0].size, 'Adjustable Wrap Closure (30–36)');
 });
 
 test('customer login validation and order lookup work accurately', () => {

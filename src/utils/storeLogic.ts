@@ -15,6 +15,7 @@ export type AddressTag = 'Home' | 'Work' | 'Other';
 export interface CartItem {
   productId: string;
   quantity: number;
+  size?: string;
 }
 
 export interface ShippingAddress {
@@ -53,6 +54,7 @@ export interface OrderConfirmation {
     quantity: number;
     unitPrice: number;
     lineTotal: number;
+    size?: string;
   }>;
   subtotal: number;
   shippingCost: number;
@@ -129,29 +131,37 @@ export function filterCatalogProducts(
   }
 }
 
-export function addToCart(cart: CartItem[], productId: string, qty = 1): CartItem[] {
+export function addToCart(
+  cart: CartItem[],
+  productId: string,
+  qty = 1,
+  size?: string
+): CartItem[] {
   const safeQty = Math.max(1, Math.floor(qty));
-  const existing = cart.find((item) => item.productId === productId);
+  const existing = cart.find((item) => item.productId === productId && item.size === size);
   if (existing) {
     return cart.map((item) =>
-      item.productId === productId
+      item.productId === productId && item.size === size
         ? { ...item, quantity: Math.min(20, item.quantity + safeQty) }
         : item
     );
   }
-  return [...cart, { productId, quantity: Math.min(20, safeQty) }];
+  return [...cart, { productId, quantity: Math.min(20, safeQty), ...(size ? { size } : {}) }];
 }
 
 export function updateCartQuantity(
   cart: CartItem[],
   productId: string,
-  nextQty: number
+  nextQty: number,
+  size?: string
 ): CartItem[] {
   if (nextQty <= 0) {
-    return cart.filter((item) => item.productId !== productId);
+    return cart.filter((item) => item.productId !== productId || item.size !== size);
   }
   return cart.map((item) =>
-    item.productId === productId ? { ...item, quantity: Math.min(20, nextQty) } : item
+    item.productId === productId && item.size === size
+      ? { ...item, quantity: Math.min(20, nextQty) }
+      : item
   );
 }
 
@@ -274,6 +284,7 @@ export function buildOrderConfirmation(params: {
         quantity: item.quantity,
         unitPrice,
         lineTotal: unitPrice * item.quantity,
+        ...(item.size ? { size: item.size } : {}),
       };
     })
     .filter((entry): entry is NonNullable<typeof entry> => entry !== null);

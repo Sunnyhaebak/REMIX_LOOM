@@ -73,6 +73,16 @@ function isOrderConfirmation(value: unknown): value is OrderConfirmation {
     typeof value.placedAtIso === 'string' &&
     (value.currency === 'INR' || value.currency === 'USD' || value.currency === 'EUR') &&
     Array.isArray(value.items) &&
+    value.items.every((item) =>
+      isRecord(item) &&
+      typeof item.productId === 'string' &&
+      typeof item.name === 'string' &&
+      typeof item.quantity === 'number' &&
+      Number.isInteger(item.quantity) &&
+      typeof item.unitPrice === 'number' &&
+      typeof item.lineTotal === 'number' &&
+      (item.size === undefined || typeof item.size === 'string')
+    ) &&
     typeof value.subtotal === 'number' &&
     typeof value.shippingCost === 'number' &&
     typeof value.total === 'number' &&
@@ -134,7 +144,7 @@ export async function createRazorpayOrder(
 
   const catalog = await getServerCatalog();
   const cart: CartItem[] = [];
-  const productIds = new Set<string>();
+  const cartLines = new Set<string>();
   for (const entry of body.cart) {
     if (
       !isRecord(entry) ||
@@ -143,16 +153,42 @@ export async function createRazorpayOrder(
       !Number.isInteger(entry.quantity) ||
       entry.quantity < 1 ||
       entry.quantity > 20 ||
-      productIds.has(entry.productId) ||
-      !catalog.some((product) => product.id === entry.productId)
+      (entry.size !== undefined &&
+        (typeof entry.size !== 'string' || !entry.size.trim() || entry.size.length > 80))
     ) {
       return {
         status: 400,
         body: { error: 'The cart contains an invalid product or quantity.' },
       };
     }
-    productIds.add(entry.productId);
-    cart.push({ productId: entry.productId, quantity: entry.quantity });
+    const product = catalog.find((item) => item.id === entry.productId);
+    if (!product) {
+      return {
+        status: 400,
+        body: { error: 'The cart contains an invalid product or quantity.' },
+      };
+    }
+    const size = typeof entry.size === 'string' ? entry.size.trim() : undefined;
+    const lineKey = `${entry.productId}\u0000${size ?? ''}`;
+    if (cartLines.has(lineKey)) {
+      return { status: 400, body: { error: 'The cart contains a duplicate product option.' } };
+    }
+    if (product.isApparel) {
+      const sizeOption = product.sizeOptions?.find((option) => option.label === size);
+      if (!sizeOption || !sizeOption.isAvailable) {
+        return {
+          status: 400,
+          body: { error: 'Choose an available size for each apparel item.' },
+        };
+      }
+    } else if (size !== undefined) {
+      return {
+        status: 400,
+        body: { error: 'A size option was submitted for an item that has no sizes.' },
+      };
+    }
+    cartLines.add(lineKey);
+    cart.push({ productId: entry.productId, quantity: entry.quantity, ...(size ? { size } : {}) });
   }
 
   if (cart.length === 0) {

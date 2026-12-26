@@ -57,8 +57,8 @@ after signing in with the same verified email address.
    `supabase/migrations/20261226000000_catalog_and_media_storage.sql` and
    `supabase/migrations/20261226120000_catalog_admins_and_apparel_weights.sql` and
    `supabase/migrations/20261226130000_admin_order_notifications.sql` and
-   `supabase/migrations/20261226140000_database_admin_owner_role.sql` using the Supabase CLI or SQL
-   Editor.
+   `supabase/migrations/20261226140000_database_admin_owner_role.sql` and
+   `supabase/migrations/20261226150000_product_size_options.sql` using the Supabase CLI or SQL Editor.
    For a new deployment, insert the first verified owner directly into `catalog_admins` with
    `is_owner = true`; the partial unique index prevents creating a second owner.
 3. In Supabase Auth URL Configuration, set the production Site URL to
@@ -91,6 +91,9 @@ after signing in with the same verified email address.
    migration; the owner address is not hard-coded in application source. The admin link is not shown
    in public navigation, and server-side authorization still protects all admin APIs. Product
    additions are separate database records; apparel sizes can be edited from the catalog list.
+   Pants, shirts, and jackets support custom size/fit options with per-option availability controls.
+   Buyers select an available option before adding apparel to the bag; the selection is saved with
+   checkout, order history, and admin purchase notifications.
    Captured purchases trigger email notifications to the owner and approved admins; failed notices
    can be retried from the admin purchase list.
 9. Redeploy after setting Vercel variables. Account sign-in requires the public Supabase client

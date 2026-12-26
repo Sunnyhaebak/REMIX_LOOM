@@ -332,9 +332,9 @@ export function ShippingCareView({
 
                       <ul className="space-y-1.5 text-[15px] text-[#1D1D1F]">
                         {order.items.map((item) => (
-                          <li key={item.productId} className="flex justify-between gap-3">
+                          <li key={`${item.productId}:${item.size ?? ''}`} className="flex justify-between gap-3">
                             <span>
-                              {item.name} × {item.quantity}
+                              {item.name}{item.size ? ` · ${item.size}` : ''} × {item.quantity}
                             </span>
                             <span className="font-medium tabular-nums shrink-0">
                               {formatMoney(item.lineTotal, order.currency)}

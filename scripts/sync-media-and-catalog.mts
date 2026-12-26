@@ -322,14 +322,14 @@ async function main() {
                id, slug, name, line, line_label, short_spec, card_meta, description,
                full_description, price_usd, price_inr, price_eur, color_name, swatch_hex,
                material_spec, closure, pocket_spec, weight_grams, care_note, dimensions,
-               detail_specs, badge_text, is_pixel_edition, pixel_prefix, normal_title,
+               detail_specs, size_options, badge_text, is_pixel_edition, pixel_prefix, normal_title,
                is_apparel, is_active, sort_order
              ) values (
                $1,$2,$3,$4,$5,$6,$7,$8,
                $9,$10,$11,$12,$13,$14,
                $15,$16,$17,$18,$19,$20,
-               $21,$22,$23,$24,$25,
-               $26,$27,$28
+               $21,$22,$23,$24,$25,$26,
+               $27,$28,$29
              )
              on conflict (id) do update set
                slug = excluded.slug,
@@ -381,6 +381,7 @@ async function main() {
               p.careNote,
               JSON.stringify(p.dimensions),
               p.detailSpecs ? JSON.stringify(p.detailSpecs) : null,
+              JSON.stringify(p.sizeOptions ?? []),
               p.badgeText ?? null,
               Boolean(p.isPixelEdition),
               p.pixelPrefix ?? null,

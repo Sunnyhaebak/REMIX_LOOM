@@ -8,8 +8,8 @@ interface ProductDetailViewProps {
   product: Product;
   currency: CurrencyCode;
   onBack: () => void;
-  onAddToBag: (product: Product, quantity: number) => void;
-  onBuyNow: (product: Product, quantity: number) => void;
+  onAddToBag: (product: Product, quantity: number, size?: string) => void;
+  onBuyNow: (product: Product, quantity: number, size?: string) => void;
 }
 
 export function ProductDetailView({
@@ -24,6 +24,7 @@ export function ProductDetailView({
   const [failedSlides, setFailedSlides] = useState<Record<number, boolean>>({});
   const [quantity, setQuantity] = useState(1);
   const [justAdded, setJustAdded] = useState(false);
+  const [selectedSize, setSelectedSize] = useState('');
 
   const dragStartX = useRef<number | null>(null);
   const lastWheelStepAt = useRef(0);
@@ -34,10 +35,15 @@ export function ProductDetailView({
     setFailedSlides({});
     setQuantity(1);
     setJustAdded(false);
-  }, [product.id]);
+    setSelectedSize(product.sizeOptions?.find((option) => option.isAvailable)?.label ?? '');
+  }, [product.id, product.sizeOptions]);
 
   const unitPrice = getUnitPrice(product, currency);
   const isPixel = Boolean(product.isPixelEdition);
+  const availableSize = product.sizeOptions?.find(
+    (option) => option.label === selectedSize && option.isAvailable
+  );
+  const canPurchase = !product.isApparel || Boolean(availableSize);
 
   const photos = product.galleryImages?.length
     ? product.galleryImages
@@ -91,7 +97,8 @@ export function ProductDetailView({
   };
 
   const handleAdd = () => {
-    onAddToBag(product, quantity);
+    if (!canPurchase) return;
+    onAddToBag(product, quantity, availableSize?.label);
     setJustAdded(true);
     window.setTimeout(() => setJustAdded(false), 1800);
   };
@@ -309,6 +316,49 @@ export function ProductDetailView({
             </p>
           )}
 
+          {product.isApparel && (
+            <div>
+              <label
+                htmlFor="product-size"
+                className="mb-1.5 block text-[14px] font-semibold text-[#1D1D1F]"
+              >
+                Choose size / fit
+              </label>
+              {product.sizeOptions?.length ? (
+                <>
+                  <select
+                    id="product-size"
+                    value={selectedSize}
+                    onChange={(event) => setSelectedSize(event.target.value)}
+                    className="min-h-[48px] w-full rounded-xl border border-[#D6D3CD] bg-white/80 px-3 text-[15px] text-[#1D1D1F]"
+                  >
+                    <option value="">Choose a size / fit</option>
+                    {product.sizeOptions.map((option) => (
+                      <option
+                        key={option.label}
+                        value={option.label}
+                        disabled={!option.isAvailable}
+                      >
+                        {option.label}{option.isAvailable ? '' : ' — Sold out'}
+                      </option>
+                    ))}
+                  </select>
+                  {!availableSize && (
+                    <p className="mt-1.5 text-sm text-[#9A3412]" role="status">
+                      {product.sizeOptions.some((option) => option.isAvailable)
+                        ? 'Choose an available size to continue.'
+                        : 'All sizes are currently sold out.'}
+                    </p>
+                  )}
+                </>
+              ) : (
+                <p className="text-sm text-[#9A3412]" role="status">
+                  Size options are not available for this item yet.
+                </p>
+              )}
+            </div>
+          )}
+
           {/* Apparel Details or Bag Exact Dimensions */}
           <div className="border-t border-b border-[#E7E2D8] py-3.5">
             <div className="flex items-center justify-between gap-2 mb-2">
@@ -325,14 +375,20 @@ export function ProductDetailView({
             </div>
             {product.detailSpecs ? (
               <dl className="grid grid-cols-2 gap-y-2 gap-x-3 text-[14px]">
-                {product.detailSpecs.map((spec) => (
+                {product.detailSpecs
+                  .filter(
+                    (spec) =>
+                      !product.sizeOptions?.length ||
+                      !['size', 'waist', 'fit'].includes(spec.label.toLocaleLowerCase())
+                  )
+                  .map((spec) => (
                   <div key={spec.label} className="contents">
                     <dt className="text-[#57534E]">{spec.label}</dt>
                     <dd className="text-right font-medium text-[#1D1D1F]">
                       {spec.value}
                     </dd>
                   </div>
-                ))}
+                  ))}
               </dl>
             ) : (
               <dl className="grid grid-cols-2 gap-y-2 gap-x-3 text-[14px]">
@@ -395,7 +451,8 @@ export function ProductDetailView({
             <button
               type="button"
               onClick={handleAdd}
-              className="w-full min-h-[52px] px-6 rounded-full liquid-glass-btn text-[#1D1D1F] text-[17px] font-semibold inline-flex items-center justify-center gap-2 transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D1D1F]"
+              disabled={!canPurchase}
+              className="w-full min-h-[52px] px-6 rounded-full liquid-glass-btn text-[#1D1D1F] text-[17px] font-semibold inline-flex items-center justify-center gap-2 transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D1D1F]"
             >
               {justAdded ? (
                 <>
@@ -419,8 +476,9 @@ export function ProductDetailView({
 
             <button
               type="button"
-              onClick={() => onBuyNow(product, quantity)}
-              className="w-full min-h-[48px] px-6 rounded-full liquid-glass-btn text-[#1D1D1F] text-[16px] font-medium transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D1D1F]"
+              onClick={() => onBuyNow(product, quantity, availableSize?.label)}
+              disabled={!canPurchase}
+              className="w-full min-h-[48px] px-6 rounded-full liquid-glass-btn text-[#1D1D1F] text-[16px] font-medium transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D1D1F]"
             >
               Quick Checkout
             </button>

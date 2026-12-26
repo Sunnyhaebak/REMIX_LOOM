@@ -39,6 +39,32 @@ test('Razorpay API rejects invalid carts and signatures before gateway requests'
   }
 });
 
+test('Razorpay checkout rejects apparel without an available size', async () => {
+  const previousKeyId = process.env.RAZORPAY_KEY_ID;
+  const previousKeySecret = process.env.RAZORPAY_KEY_SECRET;
+  const previousDatabaseUrl = process.env.DATABASE_URL;
+  process.env.RAZORPAY_KEY_ID = 'rzp_test_validation';
+  process.env.RAZORPAY_KEY_SECRET = 'test-secret';
+  delete process.env.DATABASE_URL;
+
+  try {
+    const result = await createRazorpayOrder({
+      cart: [{ productId: 'wrap-trousers-chocolate', quantity: 1 }],
+      currency: 'INR',
+    });
+
+    assert.equal(result.status, 400);
+    assert.match(String(result.body.error), /available size/i);
+  } finally {
+    if (previousKeyId === undefined) delete process.env.RAZORPAY_KEY_ID;
+    else process.env.RAZORPAY_KEY_ID = previousKeyId;
+    if (previousKeySecret === undefined) delete process.env.RAZORPAY_KEY_SECRET;
+    else process.env.RAZORPAY_KEY_SECRET = previousKeySecret;
+    if (previousDatabaseUrl === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = previousDatabaseUrl;
+  }
+});
+
 test('Razorpay order creation refuses checkout when database persistence is unavailable', async () => {
   const previousKeyId = process.env.RAZORPAY_KEY_ID;
   const previousKeySecret = process.env.RAZORPAY_KEY_SECRET;
@@ -55,7 +81,11 @@ test('Razorpay order creation refuses checkout when database persistence is unav
 
   try {
     const result = await createRazorpayOrder({
-      cart: [{ productId: 'wrap-trousers-chocolate', quantity: 1 }],
+      cart: [{
+        productId: 'wrap-trousers-chocolate',
+        quantity: 1,
+        size: 'Adjustable Wrap Closure (30–36)',
+      }],
       currency: 'INR',
       address: {
         fullName: 'Test Customer',

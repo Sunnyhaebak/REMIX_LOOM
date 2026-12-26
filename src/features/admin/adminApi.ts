@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
+import type { ProductSizeOption } from '../../data/products.js';
 import { getStoreDatabasePool } from '../../utils/storeDatabase.js';
 import { getSupabaseAuthClient } from '../../utils/supabaseAuthServer.js';
 import { invalidateServerCatalogCache } from '../../utils/serverCatalog.js';
@@ -27,13 +28,27 @@ interface ProductInput {
   name: string;
   line: string;
   description: string;
-  size: string;
+  sizeOptions: ProductSizeOption[];
   material: string;
   colorName: string;
   priceUsd: number;
   priceInr: number;
   priceEur: number;
   images: AdminImageInput[];
+}
+
+function parseSizeOptions(value: unknown): ProductSizeOption[] | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 24) return null;
+  const options: ProductSizeOption[] = [];
+  const labels = new Set<string>();
+  for (const option of value) {
+    if (!isRecord(option) || typeof option.isAvailable !== 'boolean') return null;
+    const label = cleanText(option.label, 80);
+    if (!label || labels.has(label.toLocaleLowerCase())) return null;
+    labels.add(label.toLocaleLowerCase());
+    options.push({ label, isAvailable: option.isAvailable });
+  }
+  return options;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -63,7 +78,7 @@ function parseProductInput(value: unknown): ProductInput | null {
   const name = cleanText(value.name, 120);
   const line = cleanText(value.line, 16);
   const description = cleanText(value.description, 2000);
-  const size = cleanText(value.size, 80);
+  const sizeOptions = parseSizeOptions(value.sizeOptions);
   const material = cleanText(value.material, 120);
   const colorName = cleanText(value.colorName, 80);
   const priceUsd = parsePrice(value.priceUsd);
@@ -75,7 +90,7 @@ function parseProductInput(value: unknown): ProductInput | null {
     !line ||
     !ALLOWED_LINES.has(line) ||
     !description ||
-    !size ||
+    !sizeOptions ||
     !material ||
     !colorName ||
     priceUsd === null ||
@@ -116,7 +131,7 @@ function parseProductInput(value: unknown): ProductInput | null {
     name,
     line,
     description,
-    size,
+    sizeOptions,
     material,
     colorName,
     priceUsd,
@@ -201,6 +216,8 @@ async function createProduct(body: unknown, adminEmail: string): Promise<AdminAp
   const id = randomUUID();
   const slug = `${slugify(input.name) || 'product'}-${id.slice(0, 8)}`;
   const lineLabel = input.line === 'tee' ? 'Shirts' : input.line === 'jacket' ? 'Jackets' : 'Pants';
+  const sizeLabel = input.line === 'pants' ? 'Waist' : 'Size';
+  const sizeSummary = input.sizeOptions.map((option) => option.label).join(', ');
   const dimensions = {
     widthCm: 0,
     heightCm: 0,
@@ -210,11 +227,11 @@ async function createProduct(body: unknown, adminEmail: string): Promise<AdminAp
     heightIn: 0,
     depthIn: 0,
     strapDropIn: 0,
-    laptopFit: `Size ${input.size}`,
+    laptopFit: `${sizeLabel} ${sizeSummary}`,
   };
   const detailSpecs = [
     { label: 'Fabric', value: input.material },
-    { label: 'Size', value: input.size },
+    { label: sizeLabel, value: sizeSummary },
     { label: 'Colour', value: input.colorName },
   ];
 
@@ -267,10 +284,10 @@ async function createProduct(body: unknown, adminEmail: string): Promise<AdminAp
            id, slug, name, line, line_label, short_spec, card_meta, description,
            full_description, price_usd, price_inr, price_eur, color_name, swatch_hex,
            material_spec, closure, pocket_spec, weight_grams, care_note, dimensions,
-           detail_specs, is_apparel, is_active, sort_order
+           detail_specs, size_options, is_apparel, is_active, sort_order
          ) values (
            $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,
-           $15,'','',0,$16,$17,$18,true,true,$19
+           $15,'','',0,$16,$17,$18,$19::jsonb,true,true,$20
          )`,
         [
           id,
@@ -278,8 +295,8 @@ async function createProduct(body: unknown, adminEmail: string): Promise<AdminAp
           input.name,
           input.line,
           lineLabel,
-          `${input.material} · Size ${input.size}`,
-          `Size ${input.size}`,
+          `${input.material} · ${sizeLabel} ${sizeSummary}`,
+          `${sizeLabel} ${sizeSummary}`,
           input.description,
           JSON.stringify([input.description]),
           input.priceUsd,
@@ -291,6 +308,7 @@ async function createProduct(body: unknown, adminEmail: string): Promise<AdminAp
           'Follow the garment care label.',
           JSON.stringify(dimensions),
           JSON.stringify(detailSpecs),
+          JSON.stringify(input.sizeOptions),
           sortOrder,
         ]
       );
@@ -351,13 +369,15 @@ async function createProduct(body: unknown, adminEmail: string): Promise<AdminAp
   return { status: 201, body: { id, slug, message: 'Product added to the storefront.' } };
 }
 
-async function updateProductSize(
+async function updateProductSizeOptions(
   database: NonNullable<ReturnType<typeof getStoreDatabasePool>>,
   productId: string,
   body: unknown
 ): Promise<AdminApiResult> {
-  const size = isRecord(body) ? cleanText(body.size, 80) : null;
-  if (!size) return error(400, 'Enter a valid size or fit description.');
+  const sizeOptions = isRecord(body) ? parseSizeOptions(body.sizeOptions) : null;
+  if (!sizeOptions) {
+    return error(400, 'Add at least one valid size option with an availability status.');
+  }
 
   const client = await database.connect();
   try {
@@ -384,43 +404,37 @@ async function updateProductSize(
     }
 
     const sizeLabel = product.line === 'pants' ? 'Waist' : 'Size';
+    const sizeSummary = sizeOptions.map((option) => option.label).join(', ');
     const detailSpecs = Array.isArray(product.detail_specs)
       ? product.detail_specs.filter(
           (spec): spec is Record<string, unknown> =>
             isRecord(spec) &&
             typeof spec.label === 'string' &&
-            typeof spec.value === 'string'
+            typeof spec.value === 'string' &&
+            spec.label !== 'Size' &&
+            spec.label !== 'Waist'
         )
       : [];
-    const existingSizeLabel = detailSpecs.find(
-      (spec) => spec.label === 'Size' || spec.label === 'Waist'
-    )?.label;
-    const label = existingSizeLabel ?? sizeLabel;
-    const sizeSpec = { label, value: size };
-    const sizeIndex = detailSpecs.findIndex((spec) => spec.label === label);
-    if (sizeIndex === -1) {
-      detailSpecs.push(sizeSpec);
-    } else {
-      detailSpecs[sizeIndex] = sizeSpec;
-    }
+    detailSpecs.push({ label: sizeLabel, value: sizeSummary });
 
     await client.query(
       `update public.products
        set card_meta = $2::text,
-           short_spec = concat_ws(' · ', nullif(line_label, ''), nullif(material_spec, ''), $2::text),
+           short_spec = concat_ws(' · ', nullif(material_spec, ''), $2::text),
            detail_specs = $3::jsonb,
+           size_options = $4::jsonb,
            dimensions = jsonb_set(
              coalesce(dimensions, '{}'::jsonb),
              '{laptopFit}',
-             to_jsonb($4::text),
+             to_jsonb($5::text),
              true
            ),
            full_description = (
              select coalesce(
                jsonb_agg(
                  case
-                   when paragraph ~* '^Available in size '
-                     then to_jsonb('Available in size ' || $5::text || '.')
+                 when paragraph ~* '^Available in size(s)? '
+                   then to_jsonb('Available sizes: ' || $6::text || '.')
                    else to_jsonb(paragraph)
                  end
                  order by ordinal
@@ -433,10 +447,11 @@ async function updateProductSize(
        where id = $1::text`,
       [
         productId,
-        `${label} ${size}`,
+        `${sizeLabel} ${sizeSummary}`,
         JSON.stringify(detailSpecs),
-        `${label} ${size}`,
-        size,
+        JSON.stringify(sizeOptions),
+        `${sizeLabel} ${sizeSummary}`,
+        sizeSummary,
       ]
     );
     await client.query('commit');
@@ -452,7 +467,7 @@ async function updateProductSize(
   }
 
   invalidateServerCatalogCache();
-  return { status: 200, body: { message: 'Product size updated.' } };
+  return { status: 200, body: { message: 'Product size options updated.' } };
 }
 
 export async function handleAdminApiRequest(
@@ -477,13 +492,7 @@ export async function handleAdminApiRequest(
     if (segments.length === 1 && segments[0] === 'products' && method === 'GET') {
       const { rows } = await database.query(
         `select id, name, line, short_spec, price_usd, price_inr, price_eur,
-                is_active, is_apparel, created_at,
-                coalesce((
-                  select spec->>'value'
-                  from jsonb_array_elements(coalesce(detail_specs, '[]'::jsonb)) as specs(spec)
-                  where spec->>'label' in ('Size', 'Waist')
-                  limit 1
-                ), '') as size
+                is_active, is_apparel, created_at, size_options
          from public.products
          order by created_at desc, id desc`
       );
@@ -495,7 +504,7 @@ export async function handleAdminApiRequest(
       segments[0] === 'products' &&
       method === 'PATCH'
     ) {
-      return await updateProductSize(database, decodeURIComponent(segments[1]), body);
+      return await updateProductSizeOptions(database, decodeURIComponent(segments[1]), body);
     }
 
     if (segments.length === 1 && segments[0] === 'products' && method === 'POST') {

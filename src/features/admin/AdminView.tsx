@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
-import type { Product } from '../../data/products.js';
+import type { Product, ProductSizeOption } from '../../data/products.js';
 import { formatMoney, type OrderConfirmation } from '../../utils/storeLogic.js';
 import {
   ArrowLeft,
@@ -30,7 +30,7 @@ interface AdminProduct {
   price_eur: string | number;
   is_active: boolean;
   is_apparel: boolean;
-  size: string;
+  size_options: ProductSizeOption[];
   created_at: string;
 }
 
@@ -128,7 +128,10 @@ export function AdminView({
   const [adminInfo, setAdminInfo] = useState<AdminSessionInfo | null>(null);
   const [isCheckingAccess, setIsCheckingAccess] = useState(false);
   const [products, setProducts] = useState<AdminProduct[]>([]);
-  const [productSizes, setProductSizes] = useState<Record<string, string>>({});
+  const [productSizeOptions, setProductSizeOptions] = useState<
+    Record<string, ProductSizeOption[]>
+  >({});
+  const [newSizeLabels, setNewSizeLabels] = useState<Record<string, string>>({});
   const [savingSizeId, setSavingSizeId] = useState<string | null>(null);
   const [orders, setOrders] = useState<AdminPurchase[]>([]);
   const [refreshingOrders, setRefreshingOrders] = useState(false);
@@ -138,7 +141,7 @@ export function AdminView({
   const [productName, setProductName] = useState('');
   const [category, setCategory] = useState<'pants' | 'tee' | 'jacket'>('jacket');
   const [description, setDescription] = useState('');
-  const [size, setSize] = useState('');
+  const [sizesInput, setSizesInput] = useState('');
   const [material, setMaterial] = useState('');
   const [colorName, setColorName] = useState('');
   const [priceUsd, setPriceUsd] = useState('');
@@ -190,7 +193,8 @@ export function AdminView({
     if (!session) {
       setAdminInfo(null);
       setProducts([]);
-      setProductSizes({});
+      setProductSizeOptions({});
+      setNewSizeLabels({});
       setOrders([]);
       setAdmins([]);
       return;
@@ -212,8 +216,10 @@ export function AdminView({
         if (!active) return;
         setAdminInfo(info);
         setProducts(productResult.products);
-        setProductSizes(
-          Object.fromEntries(productResult.products.map((product) => [product.id, product.size]))
+        setProductSizeOptions(
+          Object.fromEntries(
+            productResult.products.map((product) => [product.id, product.size_options])
+          )
         );
         setOrders(orderResult.orders);
         setAdmins(adminResult.admins);
@@ -324,8 +330,8 @@ export function AdminView({
       '/api/admin/products'
     );
     setProducts(result.products);
-    setProductSizes(
-      Object.fromEntries(result.products.map((product) => [product.id, product.size]))
+    setProductSizeOptions(
+      Object.fromEntries(result.products.map((product) => [product.id, product.size_options]))
     );
   };
 
@@ -350,7 +356,7 @@ export function AdminView({
     }
   };
 
-  const handleUpdateSize = async (product: AdminProduct) => {
+  const handleUpdateSizeOptions = async (product: AdminProduct) => {
     if (!session) return;
     setAdminError('');
     setAdminMessage('');
@@ -358,16 +364,26 @@ export function AdminView({
     try {
       await adminRequest(session, `/api/admin/products/${encodeURIComponent(product.id)}`, {
         method: 'PATCH',
-        body: JSON.stringify({ size: productSizes[product.id] ?? '' }),
+        body: JSON.stringify({ sizeOptions: productSizeOptions[product.id] ?? [] }),
       });
       await reloadAdminData(session);
       await onCatalogChanged();
-      setAdminMessage(`${product.name} size/fit was updated.`);
+      setAdminMessage(`${product.name} size options were updated.`);
     } catch (error) {
-      setAdminError(error instanceof Error ? error.message : 'Could not update product size.');
+      setAdminError(error instanceof Error ? error.message : 'Could not update product sizes.');
     } finally {
       setSavingSizeId(null);
     }
+  };
+
+  const handleAddSizeOption = (product: AdminProduct) => {
+    const label = newSizeLabels[product.id]?.trim();
+    if (!label) return;
+    setProductSizeOptions((current) => ({
+      ...current,
+      [product.id]: [...(current[product.id] ?? []), { label, isAvailable: true }],
+    }));
+    setNewSizeLabels((current) => ({ ...current, [product.id]: '' }));
   };
 
   const handleRetryOrderEmail = async (order: AdminPurchase) => {
@@ -411,6 +427,16 @@ export function AdminView({
       return;
     }
 
+    const sizeOptions = sizesInput
+      .split(/[\n,]/)
+      .map((label) => label.trim())
+      .filter(Boolean)
+      .map((label) => ({ label, isAvailable: true }));
+    if (sizeOptions.length === 0) {
+      setAdminError('Add at least one size / fit option.');
+      return;
+    }
+
     setIsSavingProduct(true);
     try {
       const imageData = await Promise.all(images.map((file, index) => readImage(file, index, productName)));
@@ -420,7 +446,7 @@ export function AdminView({
           name: productName,
           line: category,
           description,
-          size,
+          sizeOptions,
           material,
           colorName,
           priceUsd: Number(priceUsd),
@@ -437,7 +463,7 @@ export function AdminView({
       setAdminMessage(`${productName} was added to the storefront.`);
       setProductName('');
       setDescription('');
-      setSize('');
+      setSizesInput('');
       setMaterial('');
       setColorName('');
       setPriceUsd('');
@@ -642,8 +668,8 @@ export function AdminView({
                     </div>
                     <ul className="my-3 space-y-1 border-y border-[#1D1D1F]/10 py-3 text-sm text-[#57534E]">
                       {order.order_data.items.map((item) => (
-                        <li key={item.productId} className="flex justify-between gap-3">
-                          <span>{item.name} × {item.quantity}</span>
+                        <li key={`${item.productId}:${item.size ?? ''}`} className="flex justify-between gap-3">
+                          <span>{item.name}{item.size ? ` · ${item.size}` : ''} × {item.quantity}</span>
                           <span className="shrink-0 tabular-nums">
                             {formatMoney(item.lineTotal, order.currency)}
                           </span>
@@ -727,9 +753,9 @@ export function AdminView({
                 Material
                 <input required maxLength={120} value={material} onChange={(event) => setMaterial(event.target.value)} placeholder="e.g. Cotton denim" className="mt-1.5 min-h-12 w-full rounded-xl border border-white/70 bg-white/55 px-4" />
               </label>
-              <label className="text-sm font-medium">
-                Size
-                <input required maxLength={80} value={size} onChange={(event) => setSize(event.target.value)} placeholder="e.g. M" className="mt-1.5 min-h-12 w-full rounded-xl border border-white/70 bg-white/55 px-4" />
+              <label className="text-sm font-medium sm:col-span-2">
+                Size / fit options (comma- or line-separated)
+                <textarea required maxLength={1000} rows={2} value={sizesInput} onChange={(event) => setSizesInput(event.target.value)} placeholder="e.g. S, M, L or Adjustable Waist 30–36" className="mt-1.5 w-full rounded-xl border border-white/70 bg-white/55 px-4 py-3" />
               </label>
               <label className="text-sm font-medium">
                 Colour
@@ -807,7 +833,7 @@ export function AdminView({
             <div className="mb-5 flex items-end justify-between gap-3">
               <div>
                 <h2 className="font-display text-2xl font-medium">Store catalog</h2>
-                <p className="mt-1 text-sm text-[#6E6E73]">Edit apparel size/fit here; other existing product details stay unchanged.</p>
+                <p className="mt-1 text-sm text-[#6E6E73]">Edit custom apparel sizes and mark each option available or sold out.</p>
               </div>
               <span className="text-sm tabular-nums text-[#6E6E73]">{products.length} items</span>
             </div>
@@ -823,33 +849,106 @@ export function AdminView({
                     <p>{product.is_active ? 'Live' : 'Hidden'}</p>
                   </div>
                   {product.is_apparel && (
-                    <div className="flex w-full flex-wrap items-end gap-2 border-t border-[#1D1D1F]/10 pt-3">
-                      <label className="min-w-[180px] flex-1 text-xs font-medium text-[#57534E]">
-                        Size / fit
+                    <div className="w-full space-y-3 border-t border-[#1D1D1F]/10 pt-3">
+                      <div className="space-y-2">
+                        {(productSizeOptions[product.id] ?? []).map((option, index) => (
+                          <div key={`${product.id}-size-${index}`} className="flex flex-wrap items-center gap-2">
+                            <input
+                              aria-label={`Size option ${index + 1}`}
+                              maxLength={80}
+                              value={option.label}
+                              onChange={(event) =>
+                                setProductSizeOptions((current) => ({
+                                  ...current,
+                                  [product.id]: (current[product.id] ?? []).map((entry, entryIndex) =>
+                                    entryIndex === index
+                                      ? { ...entry, label: event.target.value }
+                                      : entry
+                                  ),
+                                }))
+                              }
+                              className="min-h-10 min-w-[160px] flex-1 rounded-xl border border-white/70 bg-white/55 px-3 text-sm text-[#1D1D1F]"
+                            />
+                            <button
+                              type="button"
+                              aria-pressed={option.isAvailable}
+                              onClick={() =>
+                                setProductSizeOptions((current) => ({
+                                  ...current,
+                                  [product.id]: (current[product.id] ?? []).map((entry, entryIndex) =>
+                                    entryIndex === index
+                                      ? { ...entry, isAvailable: !entry.isAvailable }
+                                      : entry
+                                  ),
+                                }))
+                              }
+                              className={`min-h-10 rounded-full px-3 text-xs font-semibold ${
+                                option.isAvailable
+                                  ? 'bg-emerald-100 text-emerald-900'
+                                  : 'bg-red-100 text-red-900'
+                              }`}
+                            >
+                              {option.isAvailable ? 'Available' : 'Sold out'}
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Remove size option ${option.label || index + 1}`}
+                              onClick={() =>
+                                setProductSizeOptions((current) => ({
+                                  ...current,
+                                  [product.id]: (current[product.id] ?? []).filter(
+                                    (_, entryIndex) => entryIndex !== index
+                                  ),
+                                }))
+                              }
+                              className="min-h-10 min-w-10 inline-flex items-center justify-center rounded-full hover:bg-white/50"
+                            >
+                              <Trash2 className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
                         <input
+                          aria-label={`Add size option for ${product.name}`}
                           maxLength={80}
-                          value={productSizes[product.id] ?? ''}
+                          value={newSizeLabels[product.id] ?? ''}
                           onChange={(event) =>
-                            setProductSizes((current) => ({
+                            setNewSizeLabels((current) => ({
                               ...current,
                               [product.id]: event.target.value,
                             }))
                           }
-                          className="mt-1 min-h-10 w-full rounded-xl border border-white/70 bg-white/55 px-3 text-sm text-[#1D1D1F]"
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter') {
+                              event.preventDefault();
+                              handleAddSizeOption(product);
+                            }
+                          }}
+                          placeholder="Add a size / fit"
+                          className="min-h-10 min-w-[160px] flex-1 rounded-xl border border-white/70 bg-white/55 px-3 text-sm text-[#1D1D1F]"
                         />
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => void handleUpdateSize(product)}
-                        disabled={
-                          savingSizeId === product.id ||
-                          !productSizes[product.id]?.trim() ||
-                          productSizes[product.id] === product.size
-                        }
-                        className="min-h-10 rounded-full liquid-glass-btn px-4 text-sm font-semibold disabled:opacity-50"
-                      >
-                        {savingSizeId === product.id ? 'Saving…' : 'Save size'}
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => handleAddSizeOption(product)}
+                          disabled={!newSizeLabels[product.id]?.trim()}
+                          className="min-h-10 rounded-full border border-[#1D1D1F]/20 px-4 text-sm font-semibold disabled:opacity-50"
+                        >
+                          Add option
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleUpdateSizeOptions(product)}
+                          disabled={
+                            savingSizeId === product.id ||
+                            JSON.stringify(productSizeOptions[product.id] ?? []) ===
+                              JSON.stringify(product.size_options)
+                          }
+                          className="min-h-10 rounded-full liquid-glass-btn px-4 text-sm font-semibold disabled:opacity-50"
+                        >
+                          {savingSizeId === product.id ? 'Saving…' : 'Save options'}
+                        </button>
+                      </div>
                     </div>
                   )}
                 </article>

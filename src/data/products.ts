@@ -5,6 +5,11 @@ export interface ProductGalleryImage {
   alt: string;
 }
 
+export interface ProductSizeOption {
+  label: string;
+  isAvailable: boolean;
+}
+
 export interface ProductDetailSpec {
   label: string;
   value: string;
@@ -44,6 +49,7 @@ export interface Product {
   careNote: string;
   dimensions: ProductDimensions;
   detailSpecs?: ProductDetailSpec[];
+  sizeOptions?: ProductSizeOption[];
   image: string;
   cutoutImage: string;
   insideCutoutImage: string;
@@ -351,6 +357,7 @@ export const PRODUCTS: Product[] = [
       { label: 'Fabric', value: 'Cotton Denim' },
       { label: 'Size', value: 'M' },
     ],
+    sizeOptions: [{ label: 'M', isAvailable: true }],
     image: '/src/assets/images/distressed_denim_jacket_front.jpg',
     cutoutImage: '/src/assets/images/distressed_denim_jacket_front.jpg',
     insideCutoutImage: '/src/assets/images/distressed_denim_jacket_back.jpg',
@@ -424,6 +431,7 @@ export const PRODUCTS: Product[] = [
       { label: 'Gender', value: 'Unisex' },
       { label: 'Length', value: 'Full Length' },
     ],
+    sizeOptions: [{ label: 'Adjustable Wrap Closure (30–36)', isAvailable: true }],
     image: '/src/assets/images/wrap_trousers_chocolate_front.jpg',
     cutoutImage: '/src/assets/images/wrap_trousers_chocolate_front_cutout.png',
     insideCutoutImage: '/src/assets/images/wrap_trousers_chocolate_side_cutout.png',

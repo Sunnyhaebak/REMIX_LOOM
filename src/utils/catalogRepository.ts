@@ -4,6 +4,7 @@ import type {
   ProductDimensions,
   ProductGalleryImage,
   ProductLine,
+  ProductSizeOption,
 } from '../data/products.js';
 import { PRODUCTS } from '../data/products.js';
 import { supabase } from './supabaseClient.js';
@@ -44,6 +45,7 @@ interface ProductRow {
   care_note: string;
   dimensions: unknown;
   detail_specs: unknown;
+  size_options: unknown;
   badge_text: string | null;
   is_pixel_edition: boolean;
   pixel_prefix: string | null;
@@ -111,9 +113,30 @@ function parseStringArray(value: unknown): string[] | undefined {
   return list.length > 0 ? list : undefined;
 }
 
+function parseSizeOptions(value: unknown): ProductSizeOption[] | null {
+  if (!Array.isArray(value)) return null;
+  const options: ProductSizeOption[] = [];
+  const labels = new Set<string>();
+  for (const item of value) {
+    if (typeof item !== 'object' || item === null) return null;
+    const option = item as Record<string, unknown>;
+    if (typeof option.label !== 'string' || typeof option.isAvailable !== 'boolean') {
+      return null;
+    }
+    const label = option.label.trim();
+    const normalized = label.toLocaleLowerCase();
+    if (!label || labels.has(normalized)) return null;
+    labels.add(normalized);
+    options.push({ label, isAvailable: option.isAvailable });
+  }
+  return options;
+}
+
 function mapProductRow(row: ProductRow, fallbackById: Map<string, Product>): Product | null {
   if (!VALID_LINES.has(row.line as ProductLine)) return null;
   if (!isProductDimensions(row.dimensions)) return null;
+  const sizeOptions = parseSizeOptions(row.size_options);
+  if (!sizeOptions) return null;
 
   const fallback = fallbackById.get(row.id);
   const images = [...(row.product_images ?? [])].sort(
@@ -176,6 +199,7 @@ function mapProductRow(row: ProductRow, fallbackById: Map<string, Product>): Pro
     careNote: row.care_note,
     dimensions: row.dimensions,
     detailSpecs: parseDetailSpecs(row.detail_specs),
+    sizeOptions,
     image,
     cutoutImage,
     insideCutoutImage,
@@ -198,7 +222,7 @@ export async function fetchStoreCatalog(): Promise<Product[]> {
       `id, slug, name, line, line_label, short_spec, card_meta, description,
        full_description, price_usd, price_inr, price_eur, color_name, swatch_hex,
        material_spec, closure, pocket_spec, weight_grams, care_note, dimensions,
-       detail_specs, badge_text, is_pixel_edition, pixel_prefix, normal_title,
+       detail_specs, size_options, badge_text, is_pixel_edition, pixel_prefix, normal_title,
        is_apparel, sort_order,
        product_images (
          role,

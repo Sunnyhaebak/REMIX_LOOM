@@ -87,10 +87,21 @@ export function ProductCard({
         <div className="pt-2">
           <button
             type="button"
-            onClick={() => onAddToBag(product)}
-            className="w-full min-h-[48px] px-5 rounded-full liquid-glass-btn text-[#1D1D1F] text-[16px] font-semibold whitespace-nowrap transition-all duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D1D1F]"
+            onClick={() =>
+              product.isApparel ? onSelectProduct(product) : onAddToBag(product)
+            }
+            disabled={
+              Boolean(product.isApparel) &&
+              Boolean(product.sizeOptions?.length) &&
+              !product.sizeOptions?.some((option) => option.isAvailable)
+            }
+            className="w-full min-h-[48px] px-5 rounded-full liquid-glass-btn text-[#1D1D1F] text-[16px] font-semibold whitespace-nowrap transition-all duration-150 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D1D1F]"
           >
-            Add to Bag
+            {product.isApparel
+              ? product.sizeOptions?.some((option) => option.isAvailable)
+                ? 'Choose Size'
+                : 'Sold Out'
+              : 'Add to Bag'}
           </button>
         </div>
       </div>
