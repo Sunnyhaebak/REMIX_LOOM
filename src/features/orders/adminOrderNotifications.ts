@@ -1,8 +1,7 @@
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
-import type { CurrencyCode, OrderConfirmation } from './storeLogic.js';
-import { getStoreDatabasePool } from './storeDatabase.js';
+import type { CurrencyCode, OrderConfirmation } from '../../utils/storeLogic.js';
+import { getStoreDatabasePool } from '../../utils/storeDatabase.js';
 
-const PRIMARY_ADMIN_EMAIL = 'sunnyhaebak@gmail.com';
 const RESEND_ENDPOINT = 'https://api.resend.com/emails';
 const SENDING_LEASE_MS = 5 * 60 * 1000;
 
@@ -158,6 +157,7 @@ export async function notifyAdminsOfPaidOrder(
   const from = process.env.ADMIN_NOTIFICATION_FROM;
   let order: NotificationOrderRow | undefined;
   let recipients: string[] = [];
+  let ownerEmail: string | undefined;
   let client: PoolClient;
   try {
     client = await database.connect();
@@ -198,16 +198,26 @@ export async function notifyAdminsOfPaidOrder(
       return { status: 'sending', message: 'An order email is already being sent.' };
     }
 
-    const recipientResult = await client.query<{ email: string }>(
-      `select email from (
-         select $1::text as email
-         union
-         select lower(email) as email from public.catalog_admins
-       ) as recipients
-       order by email`,
-      [PRIMARY_ADMIN_EMAIL]
+    const recipientResult = await client.query<{ email: string; is_owner: boolean }>(
+      `select email, is_owner
+       from public.catalog_admins
+       order by is_owner desc, email`
     );
     recipients = recipientResult.rows.map((row) => row.email);
+    ownerEmail = recipientResult.rows.find((row) => row.is_owner)?.email;
+    if (!ownerEmail) {
+      const message = 'No database-designated admin owner is configured.';
+      await client.query(
+        `update public.store_orders
+         set admin_notification_status = 'failed',
+             admin_notification_error = $2,
+             admin_notification_attempted_at = now()
+         where id = $1`,
+        [orderId, message]
+      );
+      await client.query('commit');
+      return { status: 'failed', message };
+    }
 
     if (!apiKey || !from) {
       const message = 'Set RESEND_API_KEY and ADMIN_NOTIFICATION_FROM to enable order emails.';
@@ -247,6 +257,9 @@ export async function notifyAdminsOfPaidOrder(
   if (!order) {
     return { status: 'failed', message: 'Could not load the paid order.' };
   }
+  if (!ownerEmail) {
+    return { status: 'failed', message: 'No database-designated admin owner is configured.' };
+  }
 
   if (!isOrderConfirmation(order.order_data)) {
     const message = 'The saved order details are invalid; the email was not sent.';
@@ -270,8 +283,8 @@ export async function notifyAdminsOfPaidOrder(
       },
       body: JSON.stringify({
         from,
-        to: [PRIMARY_ADMIN_EMAIL],
-        bcc: recipients.filter((recipient) => recipient !== PRIMARY_ADMIN_EMAIL),
+        to: [ownerEmail],
+        bcc: recipients.filter((recipient) => recipient !== ownerEmail),
         subject: email.subject,
         text: email.text,
         html: email.html,

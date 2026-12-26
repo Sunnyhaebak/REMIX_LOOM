@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
-import type { Product } from '../data/products.js';
-import { formatMoney, type OrderConfirmation } from '../utils/storeLogic.js';
+import type { Product } from '../../data/products.js';
+import { formatMoney, type OrderConfirmation } from '../../utils/storeLogic.js';
 import {
   ArrowLeft,
   ImagePlus,
@@ -119,7 +119,7 @@ export function AdminView({
   const [sessionLoading, setSessionLoading] = useState(Boolean(supabaseClient));
   const [authLoading, setAuthLoading] = useState(false);
   const [recoveryMode, setRecoveryMode] = useState(false);
-  const [emailInput, setEmailInput] = useState('sunnyhaebak@gmail.com');
+  const [emailInput, setEmailInput] = useState('');
   const [password, setPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');

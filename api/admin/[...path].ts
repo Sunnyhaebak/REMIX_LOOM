@@ -1,5 +1,5 @@
 import type { FunctionRequest, FunctionResponse } from '../vercelTypes';
-import { handleAdminApiRequest } from '../../src/utils/adminApi.js';
+import { handleAdminApiRequest } from '../../src/features/admin/adminApi.js';
 
 export default async function handler(
   req: FunctionRequest,

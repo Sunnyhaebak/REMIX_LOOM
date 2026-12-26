@@ -16,7 +16,7 @@ import { HomeShowcase } from './components/HomeShowcase';
 import { ProductCard } from './components/ProductCard';
 import { ProductDetailView } from './components/ProductDetailView';
 import { ComingSoonCollectionCard } from './components/ComingSoonCollectionCard';
-import { AdminView } from './components/AdminView';
+import { AdminView } from './features/admin/AdminView';
 import { CheckoutDrawer } from './components/CheckoutDrawer';
 import { PolicyModal } from './components/PolicyModal';
 import { ShippingCareView } from './components/ShippingCareView';

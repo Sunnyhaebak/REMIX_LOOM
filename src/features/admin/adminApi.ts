@@ -1,11 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
-import { getStoreDatabasePool } from './storeDatabase.js';
-import { getSupabaseAuthClient } from './supabaseAuthServer.js';
-import { invalidateServerCatalogCache } from './serverCatalog.js';
-import { notifyAdminsOfPaidOrder } from './adminOrderNotifications.js';
+import { getStoreDatabasePool } from '../../utils/storeDatabase.js';
+import { getSupabaseAuthClient } from '../../utils/supabaseAuthServer.js';
+import { invalidateServerCatalogCache } from '../../utils/serverCatalog.js';
+import { notifyAdminsOfPaidOrder } from '../orders/adminOrderNotifications.js';
 
-const PRIMARY_ADMIN_EMAIL = 'sunnyhaebak@gmail.com';
 const MEDIA_BUCKET = 'store-media';
 const MAX_IMAGE_BYTES = 1_500_000;
 const MAX_TOTAL_IMAGE_BYTES = 3_000_000;
@@ -158,22 +157,20 @@ async function authorize(
     return { ok: false, response: error(401, 'Your sign-in is invalid or your email is not verified.') };
   }
 
-  const isOwner = email === PRIMARY_ADMIN_EMAIL;
-  if (!isOwner) {
-    const database = getStoreDatabasePool();
-    if (!database) {
-      return { ok: false, response: error(503, 'The admin database is not configured.') };
-    }
-    const { rowCount } = await database.query(
-      'select 1 from public.catalog_admins where email = $1',
-      [email]
-    );
-    if (!rowCount) {
-      return { ok: false, response: error(403, 'This account is not authorized to manage the catalog.') };
-    }
+  const database = getStoreDatabasePool();
+  if (!database) {
+    return { ok: false, response: error(503, 'The admin database is not configured.') };
+  }
+  const { rows } = await database.query<{ is_owner: boolean }>(
+    'select is_owner from public.catalog_admins where email = $1',
+    [email]
+  );
+  const admin = rows[0];
+  if (!admin) {
+    return { ok: false, response: error(403, 'This account is not authorized to manage the catalog.') };
   }
 
-  return { ok: true, email, isOwner };
+  return { ok: true, email, isOwner: admin.is_owner };
 }
 
 function slugify(value: string): string {
@@ -539,16 +536,21 @@ export async function handleAdminApiRequest(
     }
 
     if (segments.length === 1 && segments[0] === 'admins' && method === 'GET' && auth.isOwner) {
-      const { rows } = await database.query<{ email: string; created_at: Date }>(
-        'select email, created_at from public.catalog_admins order by email'
+      const { rows } = await database.query<{
+        email: string;
+        is_owner: boolean;
+        created_at: Date;
+      }>(
+        'select email, is_owner, created_at from public.catalog_admins order by is_owner desc, email'
       );
       return {
         status: 200,
         body: {
-          admins: [
-            { email: PRIMARY_ADMIN_EMAIL, isOwner: true },
-            ...rows.map((row) => ({ email: row.email, isOwner: false, createdAt: row.created_at })),
-          ],
+          admins: rows.map((row) => ({
+            email: row.email,
+            isOwner: row.is_owner,
+            createdAt: row.created_at,
+          })),
         },
       };
     }
@@ -561,22 +563,41 @@ export async function handleAdminApiRequest(
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
         return error(400, 'Enter a valid admin email address.');
       }
-      if (email === PRIMARY_ADMIN_EMAIL) {
-        return error(400, 'The primary owner is already an administrator.');
-      }
-      await database.query(
-        'insert into public.catalog_admins (email, added_by) values ($1,$2) on conflict (email) do nothing',
+      const inserted = await database.query(
+        `insert into public.catalog_admins (email, added_by, is_owner)
+         values ($1,$2,false)
+         on conflict (email) do nothing
+         returning email`,
         [email, auth.email]
       );
+      if (inserted.rowCount === 0) {
+        const existing = await database.query<{ is_owner: boolean }>(
+          'select is_owner from public.catalog_admins where email = $1',
+          [email]
+        );
+        return existing.rows[0]?.is_owner
+          ? error(400, 'The owner is already an administrator.')
+          : error(409, 'This email already has admin access.');
+      }
       return { status: 201, body: { email, message: 'Admin access granted.' } };
     }
 
     if (segments.length === 2 && segments[0] === 'admins' && method === 'DELETE' && auth.isOwner) {
       const email = decodeURIComponent(segments[1]).trim().toLowerCase();
-      if (email === PRIMARY_ADMIN_EMAIL) {
-        return error(400, 'The primary owner cannot be removed.');
+      const removed = await database.query(
+        'delete from public.catalog_admins where email = $1 and is_owner = false returning email',
+        [email]
+      );
+      if (removed.rowCount === 0) {
+        const existing = await database.query<{ is_owner: boolean }>(
+          'select is_owner from public.catalog_admins where email = $1',
+          [email]
+        );
+        if (existing.rows[0]?.is_owner) {
+          return error(400, 'The database-designated owner cannot be removed.');
+        }
+        return error(404, 'This email does not have admin access.');
       }
-      await database.query('delete from public.catalog_admins where email = $1', [email]);
       return { status: 200, body: { message: 'Admin access removed.' } };
     }
 
@@ -584,7 +605,7 @@ export async function handleAdminApiRequest(
       (segments[0] === 'admins' && !auth.isOwner) ||
       (segments.length === 2 && segments[0] === 'admins')
     ) {
-      return error(403, 'Only the primary owner can manage admin access.');
+      return error(403, 'Only the database-designated owner can manage admin access.');
     }
     return error(404, 'Admin API route not found.');
   } catch (cause) {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { OrderConfirmation } from './storeLogic.js';
+import type { OrderConfirmation } from '../../utils/storeLogic.js';
 import { buildAdminOrderEmail } from './adminOrderNotifications.js';
 
 test('paid-order email includes purchase details and escapes untrusted HTML', () => {

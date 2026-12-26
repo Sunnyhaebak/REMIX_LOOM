@@ -13,7 +13,7 @@ import {
 import type { QueryResultRow } from 'pg';
 import { getStoreDatabasePool } from './storeDatabase.js';
 import { getSupabaseAuthClient } from './supabaseAuthServer.js';
-import { notifyAdminsOfPaidOrder } from './adminOrderNotifications.js';
+import { notifyAdminsOfPaidOrder } from '../features/orders/adminOrderNotifications.js';
 
 export interface ApiResult {
   status: number;

@@ -6,7 +6,7 @@ import {
   createRazorpayOrder,
   verifyRazorpayPayment,
 } from './src/utils/razorpayApi.js';
-import { handleAdminApiRequest } from './src/utils/adminApi.js';
+import { handleAdminApiRequest } from './src/features/admin/adminApi.js';
 
 dotenv.config({ path: ['.env.local', '.env'] });
 
