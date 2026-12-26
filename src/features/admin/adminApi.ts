@@ -241,11 +241,18 @@ function getStorageClient() {
 }
 
 function getAdminRedirectUrl(): string {
+  const configuredSite = process.env.ADMIN_SITE_URL?.trim();
+  const vercelProdHost = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
+  const vercelHost = process.env.VERCEL_URL?.trim();
   const siteUrl =
-    process.env.ADMIN_SITE_URL ??
-    (process.env.NODE_ENV === 'production'
-      ? 'https://remix-loom.vercel.app'
-      : 'http://localhost:3000');
+    configuredSite ||
+    (vercelProdHost
+      ? `https://${vercelProdHost.replace(/^https?:\/\//i, '')}`
+      : vercelHost
+        ? `https://${vercelHost.replace(/^https?:\/\//i, '')}`
+        : process.env.NODE_ENV === 'production' || process.env.VERCEL === '1'
+          ? 'https://remix-loom.vercel.app'
+          : 'http://localhost:3000');
   const url = new URL(siteUrl);
   if (
     (url.protocol !== 'https:' && url.hostname !== 'localhost') ||
