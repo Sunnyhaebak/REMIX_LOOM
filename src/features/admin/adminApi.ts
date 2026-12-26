@@ -316,7 +316,29 @@ async function requestAdminAccessLink(
   });
   if (resetError) {
     console.error('Could not send Supabase admin password email:', resetError);
-    return error(503, 'Could not send the admin password email. Check Supabase Auth email settings.');
+    const detail = resetError.message || '';
+    if (resetError.status === 429 || /rate limit|only request this after/i.test(detail)) {
+      return error(
+        429,
+        'Supabase email rate limit reached. Wait a bit before retrying, or connect Resend as custom SMTP in Supabase Auth.'
+      );
+    }
+    if (/redirect/i.test(detail)) {
+      return error(
+        503,
+        'Supabase rejected the admin redirect URL. Add https://remix-loom.vercel.app/admin under Auth → URL Configuration → Redirect URLs.'
+      );
+    }
+    if (/api key|invalid.*key|unauthorized/i.test(detail)) {
+      return error(
+        503,
+        'Supabase rejected the server API key. Verify SUPABASE_ANON_KEY / VITE_SUPABASE_ANON_KEY in Vercel.'
+      );
+    }
+    return error(
+      503,
+      `Could not send the admin password email: ${detail || 'Check Supabase Auth email settings.'}`
+    );
   }
   return {
     status: 200,

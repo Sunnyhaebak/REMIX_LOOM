@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Menu, User, X } from 'lucide-react';
-import { PixelBagIcon } from './PixelCraftIcons';
+import { PixelBagIcon, PixelBrandMark } from './PixelCraftIcons';
 
 export type ActivePage = 'home' | 'shop' | 'product' | 'shipping-care' | 'admin';
 
@@ -29,16 +29,19 @@ export function Navbar({
   return (
     <header className="sticky top-0 z-40 liquid-glass-nav">
       <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 h-[68px] flex items-center justify-between gap-3 md:gap-8">
-        {/* Zone 1: Single-element Brand Wordmark */}
+        {/* Zone 1: Brand Logo & Wordmark */}
         <a
           href="#top"
           onClick={(e) => {
             e.preventDefault();
             handleLinkClick('home', 'top');
           }}
-          className="font-display text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-[#1D1D1F] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1D1D1F]"
+          className="inline-flex items-center gap-2.5 font-display text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-[#1D1D1F] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1D1D1F]"
         >
-          MEIN <span className="font-pixel">CRAFTR</span>
+          <PixelBrandMark className="w-8 h-8 sm:w-9 sm:h-9 shrink-0" />
+          <span>
+            MEIN <span className="font-pixel">CRAFTR</span>
+          </span>
         </a>
 
         {/* Primary navigation */}

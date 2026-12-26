@@ -1,17 +1,33 @@
+import meinCraftrLogo from '../assets/images/mein_craftr_logo.png';
+
 interface PixelIconProps {
   className?: string;
 }
 
 /**
- * Pixelated MEIN CRAFTR tote & craft-box emblem (18x18 crisp integer grid, zero background box).
+ * Official MEIN CRAFTR monogram emblem (transparent PNG cutout).
  */
 export function PixelBrandMark({ className = 'w-10 h-10' }: PixelIconProps) {
+  return (
+    <img
+      src={meinCraftrLogo}
+      alt="MEIN CRAFTR logo"
+      className={`${className} object-contain select-none`}
+      draggable={false}
+    />
+  );
+}
+
+/**
+ * Pixelated tote & craft-box emblem (18x18 crisp integer grid, zero background box).
+ */
+export function PixelToteMark({ className = 'w-10 h-10' }: PixelIconProps) {
   return (
     <svg
       viewBox="0 0 18 18"
       shapeRendering="crispEdges"
       role="img"
-      aria-label="MEIN CRAFTR brand mark"
+      aria-label="Totes icon"
       className={className}
       fill="currentColor"
     >

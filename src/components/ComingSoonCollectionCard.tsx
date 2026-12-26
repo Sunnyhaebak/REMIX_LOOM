@@ -1,4 +1,4 @@
-import { PixelBrandMark } from './PixelCraftIcons';
+import { PixelToteMark } from './PixelCraftIcons';
 
 interface CollectionImage {
   src: string;
@@ -9,14 +9,14 @@ interface ComingSoonCollectionCardProps {
   title: string;
   description: string;
   images?: CollectionImage[];
-  icon?: typeof PixelBrandMark;
+  icon?: typeof PixelToteMark;
 }
 
 export function ComingSoonCollectionCard({
   title,
   description,
   images = [],
-  icon: Icon = PixelBrandMark,
+  icon: Icon = PixelToteMark,
 }: ComingSoonCollectionCardProps) {
   return (
     <article className="liquid-glass-card overflow-hidden rounded-3xl">

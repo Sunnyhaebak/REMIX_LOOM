@@ -11,6 +11,7 @@ import {
   PixelRulerIcon,
   PixelShoeMark,
   PixelTeeMark,
+  PixelToteMark,
   PixelTwitterIcon,
 } from './components/PixelCraftIcons';
 import { Navbar, ActivePage } from './components/Navbar';
@@ -49,12 +50,12 @@ import {
 const HOME_CATEGORY_RAIL: Array<{
   filter: Exclude<ProductFilter, 'all'>;
   label: string;
-  Icon: typeof PixelBrandMark;
+  Icon: typeof PixelToteMark;
 }> = [
   { filter: 'pants', label: 'Pants', Icon: PixelPantsMark },
   { filter: 'shirts', label: 'Shirts', Icon: PixelTeeMark },
   { filter: 'jackets', label: 'Jackets', Icon: PixelJacketMark },
-  { filter: 'totes', label: 'Totes', Icon: PixelBrandMark },
+  { filter: 'totes', label: 'Totes', Icon: PixelToteMark },
   { filter: 'shoes', label: 'Shoes', Icon: PixelShoeMark },
 ];
 
@@ -63,7 +64,7 @@ const COMING_SOON_COLLECTIONS: Array<{
   title: string;
   description: string;
   images?: Array<{ src: string; alt: string }>;
-  Icon: typeof PixelBrandMark;
+  Icon: typeof PixelToteMark;
 }> = [
   {
     filter: 'shirts',
@@ -109,7 +110,7 @@ const COMING_SOON_COLLECTIONS: Array<{
         alt: 'Warm Sand microsuede tote',
       },
     ],
-    Icon: PixelBrandMark,
+    Icon: PixelToteMark,
   },
   {
     filter: 'shoes',
