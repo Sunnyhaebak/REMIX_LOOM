@@ -23,16 +23,23 @@ export function ComingSoonCollectionCard({
       <div className="relative aspect-[4/3] overflow-hidden bg-[#E9E5DC]">
         {images.length > 0 ? (
           <div className="grid h-full grid-cols-3 gap-1.5">
-            {images.slice(0, 3).map((image) => (
-              <div key={image.src} className="flex items-center justify-center overflow-hidden bg-white/35">
-                <img
-                  src={image.src}
-                  alt={image.alt}
-                  loading="lazy"
-                  className="h-full w-full object-cover mix-blend-multiply"
-                />
-              </div>
-            ))}
+            {images.slice(0, 3).map((image) => {
+              const isCutout = /\.png(\?|$)/i.test(image.src);
+              return (
+                <div key={image.src} className="flex items-center justify-center overflow-hidden bg-white/35">
+                  <img
+                    src={image.src}
+                    alt={image.alt}
+                    loading="lazy"
+                    className={
+                      isCutout
+                        ? 'h-full w-full object-contain p-2'
+                        : 'h-full w-full object-cover mix-blend-multiply'
+                    }
+                  />
+                </div>
+              );
+            })}
           </div>
         ) : (
           <div className="flex h-full items-center justify-center bg-gradient-to-br from-[#EEEAE1] to-[#D9D4CA]">
