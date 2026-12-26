@@ -97,15 +97,15 @@ const COMING_SOON_COLLECTIONS: Array<{
     description: 'Our canvas and microsuede tote collections will return soon.',
     images: [
       {
-        src: '/src/assets/images/canvas_morning_tote_1796417871000.jpg',
+        src: '/src/assets/images/tote_morning_isolated_1796420260282_cutout.png',
         alt: 'Quiet Morning canvas tote',
       },
       {
-        src: '/src/assets/images/canvas_market_tote_1796417871465.jpg',
+        src: '/src/assets/images/tote_market_isolated_1796420260433_cutout.png',
         alt: 'Sunday Market canvas tote',
       },
       {
-        src: '/src/assets/images/suede_sand_tote_1796417872138.jpg',
+        src: '/src/assets/images/tote_sand_isolated_1796420261903_cutout.png',
         alt: 'Warm Sand microsuede tote',
       },
     ],
@@ -119,22 +119,60 @@ const COMING_SOON_COLLECTIONS: Array<{
   },
 ];
 
+const CART_STORAGE_KEY = 'mein-craftr-cart';
+
+function readInitialAuthReturn() {
+  const hashParams = new URLSearchParams(window.location.hash.slice(1));
+  const searchParams = new URLSearchParams(window.location.search);
+  const type = hashParams.get('type') ?? searchParams.get('type');
+  const errorDescription =
+    hashParams.get('error_description') ?? searchParams.get('error_description') ?? '';
+  const isAdminSetup = type === 'recovery' || type === 'invite';
+  return {
+    type,
+    isAdminSetup,
+    errorDescription: errorDescription.replace(/\+/g, ' '),
+    isAdminRoute:
+      window.location.pathname === '/admin' ||
+      isAdminSetup ||
+      (Boolean(errorDescription) && window.location.pathname === '/admin'),
+  };
+}
+
+const INITIAL_AUTH_RETURN = readInitialAuthReturn();
+
+function readSavedCart(): CartItem[] {
+  try {
+    const raw = window.localStorage.getItem(CART_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is CartItem =>
+        typeof item === 'object' &&
+        item !== null &&
+        typeof (item as CartItem).productId === 'string' &&
+        typeof (item as CartItem).quantity === 'number' &&
+        Number.isInteger((item as CartItem).quantity) &&
+        (item as CartItem).quantity >= 1 &&
+        ((item as CartItem).size === undefined || typeof (item as CartItem).size === 'string')
+    );
+  } catch {
+    return [];
+  }
+}
+
 export default function App() {
   const [catalog, setCatalog] = useState<Product[]>(PRODUCTS);
-  const [activePage, setActivePage] = useState<ActivePage>(() => {
-    const authReturnType = new URLSearchParams(window.location.hash.slice(1)).get('type');
-    return window.location.pathname === '/admin' ||
-      authReturnType === 'recovery' ||
-      authReturnType === 'invite'
-      ? 'admin'
-      : 'home';
-  });
+  const [activePage, setActivePage] = useState<ActivePage>(() =>
+    INITIAL_AUTH_RETURN.isAdminRoute ? 'admin' : 'home'
+  );
   const activePageRef = useRef(activePage);
   activePageRef.current = activePage;
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [lineFilter, setLineFilter] = useState<ProductFilter>('all');
   const [currency, setCurrency] = useState<CurrencyCode>('USD');
-  const [cart, setCart] = useState<CartItem[]>([]);
+  const [cart, setCart] = useState<CartItem[]>(readSavedCart);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [checkoutStep, setCheckoutStep] = useState<CheckoutStep>('bag');
   const [activePolicy, setActivePolicy] = useState<PolicyKey | null>(null);
@@ -152,11 +190,15 @@ export default function App() {
   const [accountError, setAccountError] = useState('');
 
   useEffect(() => {
-    const authReturnType = new URLSearchParams(window.location.hash.slice(1)).get('type');
-    if (
-      window.location.pathname !== '/admin' &&
-      (authReturnType === 'recovery' || authReturnType === 'invite')
-    ) {
+    try {
+      window.localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
+    } catch {
+      // Ignore storage quota / privacy mode errors.
+    }
+  }, [cart]);
+
+  useEffect(() => {
+    if (window.location.pathname !== '/admin' && INITIAL_AUTH_RETURN.isAdminSetup) {
       window.history.replaceState({}, '', `/admin${window.location.hash}`);
     }
   }, []);
@@ -239,7 +281,16 @@ export default function App() {
     };
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === 'SIGNED_IN' && activePageRef.current !== 'admin') {
+      if (event === 'PASSWORD_RECOVERY') {
+        setActivePage('admin');
+        if (window.location.pathname !== '/admin') {
+          window.history.replaceState({}, '', `/admin${window.location.hash}`);
+        }
+      } else if (
+        event === 'SIGNED_IN' &&
+        activePageRef.current !== 'admin' &&
+        !INITIAL_AUTH_RETURN.isAdminSetup
+      ) {
         setActivePage('shipping-care');
         window.setTimeout(() => {
           document.getElementById('shipping-care')?.scrollIntoView({ behavior: 'smooth' });
@@ -459,7 +510,7 @@ export default function App() {
   };
 
   const handleOpenAccountFromOrder = (email: string) => {
-    setAccountEmailPrefill(email);
+    if (email) setAccountEmailPrefill(email);
     setDrawerOpen(false);
     handleNavigate('shipping-care');
   };
@@ -473,6 +524,7 @@ export default function App() {
       <Navbar
         activePage={activePage}
         cartCount={cartCount}
+        isSignedIn={Boolean(customer)}
         onNavigate={handleNavigate}
         onOpenBag={handleOpenBag}
       />
@@ -546,6 +598,8 @@ export default function App() {
         {activePage === 'admin' && (
           <AdminView
             supabaseClient={supabase}
+            initialSetupMode={INITIAL_AUTH_RETURN.isAdminSetup}
+            initialAuthError={INITIAL_AUTH_RETURN.errorDescription}
             onBack={() => handleNavigate('home')}
             onCatalogChanged={async () => {
               const items = await fetchStoreCatalog();

@@ -84,7 +84,7 @@ test('Razorpay order creation refuses checkout when database persistence is unav
       cart: [{
         productId: 'wrap-trousers-chocolate',
         quantity: 1,
-        size: 'Adjustable Wrap Closure (30–36)',
+        size: '32',
       }],
       currency: 'INR',
       address: {

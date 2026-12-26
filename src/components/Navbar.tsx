@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Menu, X } from 'lucide-react';
+import { Menu, User, X } from 'lucide-react';
 import { PixelBagIcon } from './PixelCraftIcons';
 
 export type ActivePage = 'home' | 'shop' | 'product' | 'shipping-care' | 'admin';
@@ -7,11 +7,18 @@ export type ActivePage = 'home' | 'shop' | 'product' | 'shipping-care' | 'admin'
 interface NavbarProps {
   activePage: ActivePage;
   cartCount: number;
+  isSignedIn?: boolean;
   onNavigate: (page: ActivePage, sectionId?: string) => void;
   onOpenBag: () => void;
 }
 
-export function Navbar({ activePage, cartCount, onNavigate, onOpenBag }: NavbarProps) {
+export function Navbar({
+  activePage,
+  cartCount,
+  isSignedIn = false,
+  onNavigate,
+  onOpenBag,
+}: NavbarProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const handleLinkClick = (page: ActivePage, sectionId?: string) => {
@@ -79,12 +86,22 @@ export function Navbar({ activePage, cartCount, onNavigate, onOpenBag }: NavbarP
                 : 'border-transparent hover:text-[#1D1D1F] hover:border-[#D6D0C4]'
             }`}
           >
-            Shipping &amp; Care
+            Orders &amp; Care
           </a>
         </nav>
 
-        {/* Zone 3: Translucent Liquid Glass Bag button */}
+        {/* Zone 3: Account + Bag buttons */}
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <button
+            type="button"
+            onClick={() => handleLinkClick('shipping-care')}
+            aria-label={isSignedIn ? 'View my orders and account' : 'Sign in to view your orders'}
+            className="hidden sm:inline-flex min-h-[44px] px-4 items-center gap-1.5 rounded-full liquid-glass-btn text-[#1D1D1F] text-[15px] font-medium whitespace-nowrap shrink-0 transition-all duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D1D1F]"
+          >
+            <User className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>{isSignedIn ? 'My Orders' : 'Sign In'}</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
@@ -135,9 +152,10 @@ export function Navbar({ activePage, cartCount, onNavigate, onOpenBag }: NavbarP
           <button
             type="button"
             onClick={() => handleLinkClick('shipping-care')}
-            className="min-h-[48px] px-4 text-left text-[17px] font-medium text-[#1D1D1F] rounded-2xl liquid-glass-btn cursor-pointer"
+            className="min-h-[48px] px-4 text-left text-[17px] font-medium text-[#1D1D1F] rounded-2xl liquid-glass-btn cursor-pointer flex items-center gap-2"
           >
-            Shipping &amp; Care
+            <User className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>{isSignedIn ? 'My Orders & Care' : 'Sign In / My Orders'}</span>
           </button>
         </nav>
       )}

@@ -26,14 +26,19 @@ export function ComingSoonCollectionCard({
             {images.slice(0, 3).map((image) => {
               const isCutout = /\.png(\?|$)/i.test(image.src);
               return (
-                <div key={image.src} className="flex items-center justify-center overflow-hidden bg-white/35">
+                <div
+                  key={image.src}
+                  className={`flex items-center justify-center overflow-hidden ${
+                    isCutout ? '' : 'bg-white/35'
+                  }`}
+                >
                   <img
                     src={image.src}
                     alt={image.alt}
                     loading="lazy"
                     className={
                       isCutout
-                        ? 'h-full w-full object-contain p-2'
+                        ? 'h-full w-full object-contain p-2 drop-shadow-[0_10px_14px_rgba(29,29,31,0.12)]'
                         : 'h-full w-full object-cover mix-blend-multiply'
                     }
                   />

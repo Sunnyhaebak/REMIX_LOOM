@@ -15,6 +15,8 @@ import {
 
 interface AdminViewProps {
   supabaseClient: SupabaseClient | null;
+  initialSetupMode?: boolean;
+  initialAuthError?: string;
   onBack: () => void;
   onCatalogChanged: () => Promise<Product[]>;
 }
@@ -115,19 +117,23 @@ function hasAdminSetupHash(): boolean {
 
 export function AdminView({
   supabaseClient,
+  initialSetupMode = false,
+  initialAuthError = '',
   onBack,
   onCatalogChanged,
 }: AdminViewProps) {
   const [session, setSession] = useState<Session | null>(null);
   const [sessionLoading, setSessionLoading] = useState(Boolean(supabaseClient));
   const [authLoading, setAuthLoading] = useState(false);
-  const [recoveryMode, setRecoveryMode] = useState(hasAdminSetupHash);
+  const [recoveryMode, setRecoveryMode] = useState(
+    () => initialSetupMode || hasAdminSetupHash()
+  );
   const [emailInput, setEmailInput] = useState('');
   const [password, setPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [authMessage, setAuthMessage] = useState('');
-  const [authError, setAuthError] = useState('');
+  const [authError, setAuthError] = useState(initialAuthError);
   const [adminInfo, setAdminInfo] = useState<AdminSessionInfo | null>(null);
   const [isCheckingAccess, setIsCheckingAccess] = useState(false);
   const [products, setProducts] = useState<AdminProduct[]>([]);
@@ -608,6 +614,11 @@ export function AdminView({
             <LockKeyhole className="h-6 w-6" aria-hidden="true" />
             <h2 className="font-display text-2xl font-medium">Set a new password</h2>
           </div>
+          {session?.user?.email && (
+            <p className="text-sm text-[#57534E]">
+              Setting password for <strong className="text-[#1D1D1F]">{session.user.email}</strong>.
+            </p>
+          )}
           <label className="block text-sm font-medium">
             New password
             <input required minLength={8} type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} className="mt-1.5 min-h-12 w-full rounded-xl border border-white/70 bg-white/55 px-4" />

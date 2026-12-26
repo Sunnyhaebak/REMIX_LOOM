@@ -448,6 +448,24 @@ export function CheckoutDrawer({
                     )}
                   </div>
 
+                  {!accessToken && (
+                    <div className="liquid-glass-card rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                      <p className="text-[14px] text-[#57534E] leading-snug">
+                        <strong className="text-[#1D1D1F] font-medium">
+                          Want to save your orders &amp; addresses?
+                        </strong>{' '}
+                        Sign in now or check out as a guest and sign in after ordering.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => onOpenAccount('')}
+                        className="min-h-[38px] px-4 rounded-full liquid-glass-btn text-[13.5px] font-semibold text-[#1D1D1F] whitespace-nowrap cursor-pointer"
+                      >
+                        Sign in / My Orders
+                      </button>
+                    </div>
+                  )}
+
                   {/* One-Tap Saved Delivery Address Selector */}
                   <div className="liquid-glass-card rounded-2xl p-4 space-y-3">
                     <div className="flex items-center justify-between gap-2">
@@ -592,7 +610,7 @@ export function CheckoutDrawer({
                   {addressSaveError}
                 </p>
               )}
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <button
                   type="button"
                   onClick={() => onStepChange(activeSaved ? 'payment' : 'bag')}
@@ -601,6 +619,15 @@ export function CheckoutDrawer({
                   <ArrowLeft className="w-4 h-4" aria-hidden="true" />
                   <span>{activeSaved ? 'Back to Checkout' : 'Back to Bag'}</span>
                 </button>
+                {!accessToken && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenAccount(address.email)}
+                    className="text-[13.5px] font-medium text-[#1D1D1F] underline underline-offset-4 cursor-pointer"
+                  >
+                    Sign in to use saved details
+                  </button>
+                )}
               </div>
 
               <div>
@@ -968,18 +995,20 @@ export function CheckoutDrawer({
                 Gateway: {confirmation.gatewayLabel}
               </p>
 
-              {!accessToken && accountsEnabled && (
+              {!accessToken && (
                 <div className="rounded-xl border border-white/65 bg-white/15 p-4 space-y-2">
                   <p className="font-semibold text-[#1D1D1F]">
                     Keep your order history together
                   </p>
                   <p className="text-sm text-[#57534E]">
-                    This guest order is saved. Sign in with {confirmation.address.email} to view it and manage delivery details for future orders.
+                    {accountsEnabled
+                      ? `This guest order is saved. Sign in with ${confirmation.address.email} to view it and manage delivery details for future orders.`
+                      : 'Sign in with your checkout email once customer accounts are connected to view your order history and saved delivery details.'}
                   </p>
                   <button
                     type="button"
                     onClick={() => onOpenAccount(confirmation.address.email)}
-                    className="min-h-11 rounded-full liquid-glass-btn px-4 text-sm font-semibold text-[#1D1D1F]"
+                    className="min-h-11 rounded-full liquid-glass-btn px-4 text-sm font-semibold text-[#1D1D1F] cursor-pointer"
                   >
                     Sign in or create an account
                   </button>

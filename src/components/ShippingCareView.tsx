@@ -118,10 +118,10 @@ export function ShippingCareView({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
             <div className="lg:col-span-5 space-y-3">
               <h1 className="font-display text-3xl sm:text-4xl font-medium text-[#1D1D1F]">
-                Shipping &amp; Care
+                Sign In &amp; My Orders
               </h1>
               <p className="text-[17px] text-[#57534E] leading-relaxed">
-                Verify your email to view orders placed with that address, track shipments, and manage saved delivery addresses.
+                Sign in with your checkout email to view your order history, track shipments, check saved bag details, and manage delivery addresses.
               </p>
             </div>
 
