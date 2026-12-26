@@ -67,6 +67,61 @@ test('Razorpay checkout rejects apparel without an available size', async () => 
   }
 });
 
+test('Razorpay order creation requires customer authentication before checkout', async () => {
+  const previousKeyId = process.env.RAZORPAY_KEY_ID;
+  const previousKeySecret = process.env.RAZORPAY_KEY_SECRET;
+  const previousDatabaseUrl = process.env.DATABASE_URL;
+  const previousFetch = globalThis.fetch;
+  let fetchCalled = false;
+  process.env.RAZORPAY_KEY_ID = 'rzp_test_validation';
+  process.env.RAZORPAY_KEY_SECRET = 'test-secret';
+  delete process.env.DATABASE_URL;
+  globalThis.fetch = async () => {
+    fetchCalled = true;
+    return new Response('{}', { status: 500 });
+  };
+
+  try {
+    const validPayload = {
+      cart: [{
+        productId: 'wrap-trousers-chocolate',
+        quantity: 1,
+        size: '32',
+      }],
+      currency: 'INR',
+      address: {
+        fullName: 'Test Customer',
+        email: 'test@example.com',
+        phone: '+919876543210',
+        street: '1 Test Street',
+        city: 'Bengaluru',
+        postalCode: '560001',
+        country: 'India',
+      },
+    };
+
+    const unauthenticated = await createRazorpayOrder(validPayload);
+    assert.equal(unauthenticated.status, 401);
+    assert.match(String(unauthenticated.body.error), /sign in/i);
+    assert.equal(fetchCalled, false);
+
+    const malformed = await createRazorpayOrder(validPayload, 'Basic abc123');
+    assert.equal(malformed.status, 401);
+    assert.equal(fetchCalled, false);
+  } finally {
+    if (previousKeyId === undefined) delete process.env.RAZORPAY_KEY_ID;
+    else process.env.RAZORPAY_KEY_ID = previousKeyId;
+
+    if (previousKeySecret === undefined) delete process.env.RAZORPAY_KEY_SECRET;
+    else process.env.RAZORPAY_KEY_SECRET = previousKeySecret;
+
+    if (previousDatabaseUrl === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = previousDatabaseUrl;
+
+    globalThis.fetch = previousFetch;
+  }
+});
+
 test('Razorpay order creation refuses checkout when database persistence is unavailable', async () => {
   const previousKeyId = process.env.RAZORPAY_KEY_ID;
   const previousKeySecret = process.env.RAZORPAY_KEY_SECRET;
@@ -98,7 +153,7 @@ test('Razorpay order creation refuses checkout when database persistence is unav
         postalCode: '560001',
         country: 'India',
       },
-    });
+    }, 'Bearer test-session-token');
 
     assert.equal(result.status, 503);
     assert.equal(fetchCalled, false);

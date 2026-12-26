@@ -207,6 +207,18 @@ export async function createRazorpayOrder(
     return { status: 400, body: { error: 'The order total is invalid.' } };
   }
 
+  if (!authorization) {
+    return {
+      status: 401,
+      body: { error: 'Please sign in or create an account before placing an order.' },
+    };
+  }
+
+  const bearerToken = /^Bearer\s+(.+)$/i.exec(authorization)?.[1];
+  if (!bearerToken) {
+    return { status: 401, body: { error: 'The customer session is invalid. Sign in again.' } };
+  }
+
   const database = getStoreDatabasePool();
   if (!database) {
     return {
@@ -215,37 +227,30 @@ export async function createRazorpayOrder(
     };
   }
 
-  let customerUserId: string | null = null;
-  if (authorization) {
-    const bearerToken = /^Bearer\s+(.+)$/i.exec(authorization)?.[1];
-    if (!bearerToken) {
-      return { status: 401, body: { error: 'The customer session is invalid. Sign in again.' } };
-    }
+  const supabaseAuth = getSupabaseAuthClient();
+  if (!supabaseAuth) {
+    return {
+      status: 503,
+      body: { error: 'Supabase Auth server configuration is missing.' },
+    };
+  }
 
-    const supabaseAuth = getSupabaseAuthClient();
-    if (!supabaseAuth) {
+  let customerUserId: string;
+  try {
+    const { data, error } = await supabaseAuth.auth.getUser(bearerToken);
+    if (error || !data.user?.email) {
+      return { status: 401, body: { error: 'Sign in again before completing checkout.' } };
+    }
+    if (data.user.email.trim().toLowerCase() !== address.email.trim().toLowerCase()) {
       return {
-        status: 503,
-        body: { error: 'Supabase Auth server configuration is missing.' },
+        status: 400,
+        body: { error: 'Use your sign-in email as the checkout email.' },
       };
     }
-
-    try {
-      const { data, error } = await supabaseAuth.auth.getUser(bearerToken);
-      if (error || !data.user?.email) {
-        return { status: 401, body: { error: 'Sign in again before completing checkout.' } };
-      }
-      if (data.user.email.trim().toLowerCase() !== address.email.trim().toLowerCase()) {
-        return {
-          status: 400,
-          body: { error: 'Use your sign-in email as the checkout email.' },
-        };
-      }
-      customerUserId = data.user.id;
-    } catch (error) {
-      console.error('Supabase customer session lookup failed:', error);
-      return { status: 503, body: { error: 'Customer authentication is temporarily unavailable.' } };
-    }
+    customerUserId = data.user.id;
+  } catch (error) {
+    console.error('Supabase customer session lookup failed:', error);
+    return { status: 503, body: { error: 'Customer authentication is temporarily unavailable.' } };
   }
 
   const orderData = buildOrderConfirmation({

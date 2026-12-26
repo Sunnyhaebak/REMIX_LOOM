@@ -128,6 +128,7 @@ interface CheckoutDrawerProps {
   onClearCart: () => void;
   onOrderPlaced?: (order: OrderConfirmation) => void;
   accessToken: string | null;
+  customerEmail?: string;
   onOpenAccount: (email: string) => void;
   accountsEnabled: boolean;
   onClose: () => void;
@@ -172,6 +173,7 @@ export function CheckoutDrawer({
   onClearCart,
   onOrderPlaced,
   accessToken,
+  customerEmail = '',
   onOpenAccount,
   accountsEnabled,
   onClose,
@@ -206,16 +208,26 @@ export function CheckoutDrawer({
     setErrors({});
     if (prefillFromActive && activeSaved) {
       setAddressTag(activeSaved.label);
-      setAddress({ ...activeSaved.address });
+      setAddress({
+        ...activeSaved.address,
+        email: activeSaved.address.email || customerEmail,
+      });
     } else {
       setAddressTag('Other');
-      setAddress(EMPTY_ADDRESS);
+      setAddress({
+        ...EMPTY_ADDRESS,
+        email: customerEmail,
+      });
     }
     onStepChange('address');
   };
 
   const handleAddressSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!accessToken) {
+      onOpenAccount(address.email);
+      return;
+    }
     const validation = validateShippingAddress(address);
     setErrors(validation);
     setAddressSaveError('');
@@ -278,6 +290,11 @@ export function CheckoutDrawer({
 
   const handlePlaceOrder = async () => {
     if (isProcessingPayment) return;
+    if (!accessToken) {
+      setPaymentError('Please sign in or create an account before paying.');
+      onOpenAccount(activeSaved?.address.email ?? address.email);
+      return;
+    }
     if (pendingPayment) {
       await verifyPayment(pendingPayment.response, pendingPayment.attempt);
       return;
@@ -452,16 +469,16 @@ export function CheckoutDrawer({
                     <div className="liquid-glass-card rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
                       <p className="text-[14px] text-[#57534E] leading-snug">
                         <strong className="text-[#1D1D1F] font-medium">
-                          Want to save your orders &amp; addresses?
+                          Sign in required to checkout.
                         </strong>{' '}
-                        Sign in now or check out as a guest and sign in after ordering.
+                        Sign in or create an account so every order is saved to your order history. Your bag stays saved.
                       </p>
                       <button
                         type="button"
                         onClick={() => onOpenAccount('')}
                         className="min-h-[38px] px-4 rounded-full liquid-glass-btn text-[13.5px] font-semibold text-[#1D1D1F] whitespace-nowrap cursor-pointer"
                       >
-                        Sign in / My Orders
+                        Sign in / Create account
                       </button>
                     </div>
                   )}
@@ -623,12 +640,19 @@ export function CheckoutDrawer({
                   <button
                     type="button"
                     onClick={() => onOpenAccount(address.email)}
-                    className="text-[13.5px] font-medium text-[#1D1D1F] underline underline-offset-4 cursor-pointer"
+                    className="text-[13.5px] font-semibold text-[#1D1D1F] underline underline-offset-4 cursor-pointer"
                   >
-                    Sign in to use saved details
+                    Sign in required to continue
                   </button>
                 )}
               </div>
+
+              {!accessToken && (
+                <div className="rounded-xl border border-white/65 bg-white/15 p-4 text-[14px] text-[#57534E]">
+                  <strong className="text-[#1D1D1F] font-medium">Account required.</strong>{' '}
+                  Sign in or create an account before saving your address and paying so this order stays in your order history.
+                </div>
+              )}
 
               <div>
                 <span className="block text-[14px] font-semibold text-[#1D1D1F] mb-2">
@@ -998,11 +1022,11 @@ export function CheckoutDrawer({
               {!accessToken && (
                 <div className="rounded-xl border border-white/65 bg-white/15 p-4 space-y-2">
                   <p className="font-semibold text-[#1D1D1F]">
-                    Keep your order history together
+                    View your order anytime
                   </p>
                   <p className="text-sm text-[#57534E]">
                     {accountsEnabled
-                      ? `This guest order is saved. Sign in with ${confirmation.address.email} to view it and manage delivery details for future orders.`
+                      ? `This order is linked to ${confirmation.address.email}. Open My Orders to track it and view past purchases.`
                       : 'Sign in with your checkout email once customer accounts are connected to view your order history and saved delivery details.'}
                   </p>
                   <button
@@ -1010,7 +1034,7 @@ export function CheckoutDrawer({
                     onClick={() => onOpenAccount(confirmation.address.email)}
                     className="min-h-11 rounded-full liquid-glass-btn px-4 text-sm font-semibold text-[#1D1D1F] cursor-pointer"
                   >
-                    Sign in or create an account
+                    Go to My Orders
                   </button>
                 </div>
               )}
@@ -1055,21 +1079,37 @@ export function CheckoutDrawer({
             {step === 'bag' && (
               <button
                 type="button"
-                onClick={() => onStepChange(activeSaved ? 'payment' : 'address')}
+                onClick={() => {
+                  if (!accessToken) {
+                    onOpenAccount('');
+                    return;
+                  }
+                  onStepChange(activeSaved ? 'payment' : 'address');
+                }}
                 className="w-full min-h-[52px] rounded-full liquid-glass-btn text-[#1D1D1F] text-[17px] font-semibold transition-all cursor-pointer"
               >
-                Proceed to Checkout
+                {accessToken ? 'Proceed to Checkout' : 'Sign In to Checkout'}
               </button>
             )}
 
             {step === 'address' && (
-              <button
-                type="submit"
-                form="checkout-address-form"
-                className="w-full min-h-[52px] rounded-full liquid-glass-btn text-[#1D1D1F] text-[17px] font-semibold transition-all cursor-pointer"
-              >
-                Save Address &amp; Continue
-              </button>
+              accessToken ? (
+                <button
+                  type="submit"
+                  form="checkout-address-form"
+                  className="w-full min-h-[52px] rounded-full liquid-glass-btn text-[#1D1D1F] text-[17px] font-semibold transition-all cursor-pointer"
+                >
+                  Save Address &amp; Continue
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onOpenAccount(address.email)}
+                  className="w-full min-h-[52px] rounded-full liquid-glass-btn text-[#1D1D1F] text-[17px] font-semibold transition-all cursor-pointer"
+                >
+                  Sign In to Continue
+                </button>
+              )
             )}
 
             {step === 'payment' && (
@@ -1081,9 +1121,11 @@ export function CheckoutDrawer({
                   onClick={handlePlaceOrder}
                   className="w-full min-h-[52px] rounded-full liquid-glass-btn text-[#1D1D1F] text-[17px] font-semibold transition-all cursor-pointer"
                 >
-                  {pendingPayment
-                    ? 'Verify Previous Payment'
-                    : `Pay with Razorpay — ${formatMoney(totals.total, currency)}`}
+                  {!accessToken
+                    ? 'Sign In to Pay'
+                    : pendingPayment
+                      ? 'Verify Previous Payment'
+                      : `Pay with Razorpay — ${formatMoney(totals.total, currency)}`}
                 </button>
               )
             )}

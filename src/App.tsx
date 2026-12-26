@@ -504,7 +504,7 @@ export default function App() {
 
   const handleBuyNow = (product: Product, quantity = 1, size?: string) => {
     setCart((prev) => addToCart(prev, product.id, quantity, size));
-    setCheckoutStep(savedAddresses.length > 0 ? 'payment' : 'address');
+    setCheckoutStep(!accessToken ? 'bag' : savedAddresses.length > 0 ? 'payment' : 'address');
     setDrawerOpen(true);
   };
 
@@ -917,6 +917,7 @@ export default function App() {
         savedAddresses={savedAddresses}
         selectedAddressId={selectedAddressId}
         accessToken={accessToken}
+        customerEmail={customer?.email ?? ''}
         onSelectAddress={setSelectedAddressId}
         onSaveAddress={handleSaveAddress}
         onChangeCurrency={setCurrency}
